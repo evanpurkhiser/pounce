@@ -18,6 +18,7 @@ const connectionKey = clientId
   ? `pounce.lunchMoneyOAuthConnection.${clientId}`
   : undefined;
 const redirectUri = () => new URL('/', location.origin).href;
+
 const authorizationAttempt = z.tuple([z.string(), z.string()]);
 const budgetIdentity = z.object({
   id: z.int(),
