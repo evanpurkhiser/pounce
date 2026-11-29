@@ -308,7 +308,7 @@ test('loads a connected budget, handles API errors, and restores the connection 
       ]);
 
       await test.step('Undo both writes in the selection', async () => {
-        await page.getByRole('button', {name: 'Undo', exact: true}).click();
+        await page.getByRole('button', {name: 'Undo', exact: true}).press('Enter');
         await expect(page.getByText('Undo complete', {exact: true})).toBeVisible();
         expect(await Promise.all(categoryCells.map(cell => cell.textContent()))).toEqual(
           originalCategories,

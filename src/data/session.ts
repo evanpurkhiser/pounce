@@ -77,6 +77,35 @@ function compareWrite(
   };
 }
 
+function recordWrite(
+  {id, original, patch, addTags}: PreparedUpdate,
+  row: Row,
+  receipt: WriteReceipt,
+) {
+  const requested = patchKeys(patch);
+  const saved = requested.filter(key =>
+    key === 'tag_ids' && addTags
+      ? addTags.every(tag => row.tag_ids.includes(tag))
+      : equalField(key, row, patch),
+  );
+  if (saved.length !== requested.length) {
+    receipt.issues.push({
+      kind: 'differentValue',
+      id,
+      fields: requested.filter(key => !saved.includes(key)),
+    });
+  }
+  if (!saved.length) {
+    return;
+  }
+
+  const before = pickFields(original, saved);
+  if (addTags && saved.includes('tag_ids')) {
+    before.tag_ids = row.tag_ids.filter(tag => !addTags.includes(tag));
+  }
+  receipt.written.push({id, before, after: pickFields(row, saved)});
+}
+
 export function createSession(source: DataSource) {
   const query = new QueryClient({
     defaultOptions: {
@@ -214,33 +243,14 @@ export function createSession(source: DataSource) {
     receipt: WriteReceipt,
   ) {
     const byId = new Map(confirmed.map(row => [row.id, row]));
-    for (const {id, original, patch, addTags} of batch) {
-      const row = byId.get(id);
+    for (const update of batch) {
+      const row = byId.get(update.id);
       if (!row) {
-        receipt.issues.push({kind: 'missingConfirmation', id});
+        receipt.issues.push({kind: 'missingConfirmation', id: update.id});
         continue;
       }
 
-      const requested = patchKeys(patch);
-      const saved = requested.filter(key =>
-        key === 'tag_ids' && addTags
-          ? addTags.every(tag => row.tag_ids.includes(tag))
-          : equalField(key, row, patch),
-      );
-      if (saved.length !== requested.length) {
-        receipt.issues.push({
-          kind: 'differentValue',
-          id,
-          fields: requested.filter(key => !saved.includes(key)),
-        });
-      }
-      if (saved.length) {
-        const before = pickFields(original, saved);
-        if (addTags && saved.includes('tag_ids')) {
-          before.tag_ids = row.tag_ids.filter(tag => !addTags.includes(tag));
-        }
-        receipt.written.push({id, before, after: pickFields(row, saved)});
-      }
+      recordWrite(update, row, receipt);
       mergeConfirmed(row, receipt.issues);
     }
   }
