@@ -14,14 +14,14 @@ import type {Row} from '../data/api';
 
 export type Field = 'category' | 'payee' | 'date' | 'note' | 'tags';
 
-type EditAction = {
+interface EditAction {
   field: Field;
   key: LetterKey;
   icon: LucideIcon;
   label: string;
   bulkLabel?: string;
   cellLabel?: string;
-};
+}
 
 export const editActions: Record<Field, EditAction> = {
   category: {field: 'category', key: 'C', icon: Folder, label: 'Change category'},

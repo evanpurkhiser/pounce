@@ -6,26 +6,32 @@ export type Row = Schema['transactionObject'];
 export type Patch = Partial<
   Pick<Row, 'payee' | 'date' | 'category_id' | 'tag_ids' | 'notes'>
 > & {status?: 'reviewed' | 'unreviewed'};
-export type Update = {id: number; patch: Patch};
-export type Range = {start: string; end: string};
-export type Choice = {
+export interface Update {
+  id: number;
+  patch: Patch;
+}
+export interface Range {
+  start: string;
+  end: string;
+}
+export interface Choice {
   id: string;
   label: string;
   aliases?: string[];
   group?: boolean;
   groupLabel?: string;
   members?: number[];
-};
+}
 export type TagChoice = Pick<Choice, 'id' | 'label'> & {
   color?: string;
 };
-export type Metadata = {
+export interface Metadata {
   categories: Choice[];
   tags: TagChoice[];
   accounts: Choice[];
   currency: string;
   cadence: string;
-};
+}
 export type Summary = Schema['summaryResponseObject'];
 
 export const currentMonth = () => today(getLocalTimeZone()).toString().slice(0, 7);
@@ -67,7 +73,10 @@ export const isSplitOrGrouped = (row: Row) =>
   row.is_group_parent ||
   typeof row.group_parent_id === 'number';
 
-export type TransactionPage = {rows: Row[]; nextOffset?: number};
+export interface TransactionPage {
+  rows: Row[];
+  nextOffset?: number;
+}
 
 export async function listTransactions(
   source: DataSource,

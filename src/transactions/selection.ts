@@ -1,8 +1,8 @@
-export type Selection = {
+export interface Selection {
   independent: ReadonlySet<number>;
   range: ReadonlySet<number>;
   anchor?: number;
-};
+}
 
 export function emptySelection(): Selection {
   return {independent: new Set(), range: new Set()};
