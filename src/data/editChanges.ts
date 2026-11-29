@@ -2,8 +2,15 @@ import {LunchMoneyError} from '@lunch-money/lunch-money-js-v2';
 
 import type {Patch, Row, Update} from './api';
 
-export type Change = {id: number; before: Patch; after: Patch};
-export type Edit = {label: string; changes: Change[]};
+export interface Change {
+  id: number;
+  before: Patch;
+  after: Patch;
+}
+export interface Edit {
+  label: string;
+  changes: Change[];
+}
 export type EditKind = 'save' | 'undo' | 'redo';
 export type EditableKey = keyof Patch;
 export type WriteIssue =
@@ -13,11 +20,11 @@ export type WriteIssue =
   | {kind: 'cacheUpdateFailed'; id: number; error: unknown}
   | {kind: 'unexpectedFailure'; error: unknown};
 
-export type WriteReceipt = {
+export interface WriteReceipt {
   written: Change[];
   alreadySatisfied: Map<number, EditableKey[]>;
   issues: WriteIssue[];
-};
+}
 
 export function equalField(key: EditableKey, left: Row | Patch, right: Row | Patch) {
   if (key === 'notes') {

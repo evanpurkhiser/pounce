@@ -9,12 +9,12 @@ import ui from '../ui/ui.module.css';
 
 import styles from './Budget.module.css';
 
-type BudgetRow = {
+interface BudgetRow {
   categoryId: number;
   limit: number | null;
   spent: number;
   period: string;
-};
+}
 type BudgetNode = BudgetRow & {children?: BudgetRow[]};
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
