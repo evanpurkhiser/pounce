@@ -435,11 +435,11 @@ for (const refreshSucceeds of [true, false]) {
       group: {kind: 'group', ids: oldGroups.map(row => row.id)},
     });
     const state = await settled(session);
-    expect(state.issues).toEqual(
-      (refreshSucceeds ? ['write'] : ['write', 'read']).map(operation =>
-        expect.objectContaining({kind: 'requestFailed', operation}),
-      ),
+    const expectedIssues = (refreshSucceeds ? ['write'] : ['write', 'read']).map(
+      operation => expect.objectContaining({kind: 'requestFailed', operation}),
     );
+
+    expect(state.issues).toEqual(expectedIssues);
     expect(state.history.undo).toHaveLength(1);
     expect(ids.every(id => session.rows.get(id)?.group_parent_id === null)).toBe(true);
 
