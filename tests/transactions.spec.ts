@@ -70,11 +70,11 @@ test('keyboard range shrinks to its anchor, reverses, and honors filtered select
 
   await page.getByRole('button', {name: 'Commands'}).click();
   await dialog(page).getByRole('combobox').fill('filter resturaunts');
-  await expect(
-    dialog(page)
-      .getByRole('option', {name: 'Filter › Category › Food › Dining out'})
-      .locator('svg.lucide-square'),
-  ).toBeVisible();
+  const diningOutMarker = dialog(page)
+    .getByRole('option', {name: 'Filter › Category › Food › Dining out'})
+    .locator('svg.lucide-square');
+
+  await expect(diningOutMarker).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(selection(page)).toHaveCount(2);
   await page.getByRole('button', {name: 'Remove filter Dining out'}).click();
@@ -413,11 +413,11 @@ test('bulk tag picker keeps mixed memberships until Apply and preserves other ta
   await page.keyboard.press('J');
   await page.keyboard.press('X');
   await page.keyboard.press('T');
-  await expect(
-    dialog(page)
-      .locator('kbd')
-      .filter({hasText: /(?:Alt|Option)\+Enter/}),
-  ).toBeVisible();
+  const keyboardShortcut = dialog(page)
+    .locator('kbd')
+    .filter({hasText: /(?:Alt|Option)\+Enter/});
+
+  await expect(keyboardShortcut).toBeVisible();
   const travel = dialog(page).getByRole('option', {name: /Travel/});
   await expect(travel).toHaveText(/Travel.*1 of 2/);
   await expect(travel.locator('svg.lucide-square-minus')).toBeVisible();
@@ -1265,12 +1265,14 @@ test('command search shows category values only within the filter scope', async 
   const unreviewedIcon = unreviewed.locator('svg.lucide-circle');
   await expect(reviewedIcon).toBeVisible();
   await expect(unreviewedIcon).toBeVisible();
+  const iconMeasurements = [
+    filterCategory.locator('svg'),
+    reviewedIcon,
+    unreviewedIcon,
+  ].map(icon => icon.boundingBox());
+
   const [categoryIconBounds, reviewedIconBounds, unreviewedIconBounds] =
-    await Promise.all(
-      [filterCategory.locator('svg'), reviewedIcon, unreviewedIcon].map(icon =>
-        icon.boundingBox(),
-      ),
-    );
+    await Promise.all(iconMeasurements);
   expect(reviewedIconBounds?.width).toBe(categoryIconBounds?.width);
   expect(unreviewedIconBounds?.width).toBe(categoryIconBounds?.width);
   await search.fill('Groceries');
@@ -1482,11 +1484,11 @@ test('bulk commands align counts and R reviews the selection with confirmation',
     payee.boundingBox(),
   ]);
   expect(categoryBounds?.x).toBe(payeeBounds?.x);
-  await expect(
-    dialog(page)
-      .getByRole('option', {name: /Mark 2 reviewed/})
-      .locator('kbd [aria-hidden="true"]'),
-  ).toHaveText('R');
+  const reviewedShortcut = dialog(page)
+    .getByRole('option', {name: /Mark 2 reviewed/})
+    .locator('kbd [aria-hidden="true"]');
+
+  await expect(reviewedShortcut).toHaveText('R');
   await page.keyboard.press('Escape');
   await page.keyboard.press('R');
   await expect(
