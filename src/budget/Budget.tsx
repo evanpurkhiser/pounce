@@ -22,9 +22,10 @@ const sum = (values: number[]) => values.reduce((total, value) => total + value,
 function groupTargets(rows: BudgetRow[], metadata?: Metadata): BudgetNode[] {
   const groups = metadata?.categories.filter(category => category.group) ?? [];
   const parents = new Map(
-    groups.flatMap(group =>
-      (group.members ?? []).map(id => [id, Number(group.id)] as const),
-    ),
+    groups.flatMap(group => {
+      const members = group.members ?? [];
+      return members.map(id => [id, Number(group.id)] as const);
+    }),
   );
   const groupIds = new Set(groups.map(group => Number(group.id)));
   const nodes: BudgetNode[] = [];
@@ -102,8 +103,9 @@ export const Budget = memo(function Budget({
       period: '',
     })) ?? [];
   const overlapping =
-    periods.data?.categories.flatMap(({category_id, occurrences}) =>
-      (occurrences ?? []).flatMap(occurrence =>
+    periods.data?.categories.flatMap(({category_id, occurrences}) => {
+      const categoryOccurrences = occurrences ?? [];
+      return categoryOccurrences.flatMap(occurrence =>
         occurrence.start_date > range.end || occurrence.end_date < range.start
           ? []
           : [
@@ -114,8 +116,8 @@ export const Budget = memo(function Budget({
                 period: `${occurrence.start_date} – ${occurrence.end_date}`,
               },
             ],
-      ),
-    ) ?? [];
+      );
+    }) ?? [];
   const withPeriods = new Set(overlapping.map(row => row.categoryId));
   const targets = groupTargets(
     budget.data?.aligned

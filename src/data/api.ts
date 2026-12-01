@@ -174,9 +174,8 @@ export function liveSource(apiKey: string): DataSource {
               group: category.is_group,
               members: category.children?.map(child => child.id),
             },
-            ...(category.children ?? []).map(child =>
-              categoryChoice(child, category.name),
-            ),
+            ...(category.children?.map(child => categoryChoice(child, category.name)) ??
+              []),
           ]),
         ],
         tags: tags.map(tag => ({

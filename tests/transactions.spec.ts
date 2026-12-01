@@ -185,9 +185,8 @@ test('editable cells and selection respond to clicks in the cell padding', async
     ['category', 'Change category'],
     ['tags', 'Set tags'],
   ]) {
-    const cell = (field === 'tags' ? row(page, 12) : target).locator(
-      `[data-editor-cell="${field}"]`,
-    );
+    const transaction = field === 'tags' ? row(page, 12) : target;
+    const cell = transaction.locator(`[data-editor-cell="${field}"]`);
     await cell.click({position: {x: 2, y: 2}});
     await expect(dialog(page)).toHaveAccessibleName(label);
     await page.keyboard.press('Escape');
@@ -442,9 +441,11 @@ test('payee and note drafts save on blur and Escape discards a note draft', asyn
   await page.keyboard.press('P');
   const payee = page.getByRole('combobox', {name: 'Payee'});
   await expect(payee).toBeFocused();
-  expect(await payee.evaluate(input => (input as HTMLInputElement).selectionEnd)).toBe(
-    'MUD Coffee'.length,
-  );
+  const selectionEnd = await payee.evaluate(element => {
+    const input = element as HTMLInputElement;
+    return input.selectionEnd;
+  });
+  expect(selectionEnd).toBe('MUD Coffee'.length);
   await page.keyboard.insertText('New merchant');
   await page.keyboard.press('Tab');
   await expect(row(page, 1)).toContainText('New merchant');
