@@ -9,25 +9,39 @@ import {
   type WriteReceipt,
 } from './editChanges';
 
-type Entry = {kind: 'edit'; id: symbol; edit: Edit};
-type Save = {kind: 'save'; entry: Entry};
+interface Entry {
+  kind: 'edit';
+  id: symbol;
+  edit: Edit;
+}
+interface Save {
+  kind: 'save';
+  entry: Entry;
+}
 type Job = Save | {kind: 'undo' | 'redo'; entry: Entry};
 type Redo = Entry | Save;
-type History = {undo: Entry[]; redo: Redo[]};
+interface History {
+  undo: Entry[];
+  redo: Redo[];
+}
 type Phase = {kind: 'idle'} | {kind: 'writing'; job: Job} | {kind: 'recovering'};
-type Completion = {kind: EditKind; label: string; receipt: WriteReceipt};
+interface Completion {
+  kind: EditKind;
+  label: string;
+  receipt: WriteReceipt;
+}
 export type EditIssue =
   | WriteIssue
   | {kind: 'discarded'; count: number}
   | {kind: 'refreshFailed'; issues: WriteIssue[]};
 
-type State = {
+interface State {
   phase: Phase;
   queued: Job[];
   history: History;
   issues: EditIssue[];
   completion?: Completion;
-};
+}
 
 type Event =
   | {type: 'save'; entry: Entry}
@@ -37,10 +51,10 @@ type Event =
   | {type: 'recovered'; issues: WriteIssue[]}
   | {type: 'clearIssues'};
 
-type Adapter = {
+interface Adapter {
   persist(edit: Edit, kind: EditKind): Promise<WriteReceipt>;
   refreshRows(ids: number[]): Promise<WriteIssue[]>;
-};
+}
 
 const idle: Phase = {kind: 'idle'};
 const initialState: State = {

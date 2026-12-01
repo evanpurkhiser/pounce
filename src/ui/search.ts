@@ -1,6 +1,9 @@
 import Fuse from 'fuse.js';
 
-export type Searchable = {label: string; aliases?: string[]};
+export interface Searchable {
+  label: string;
+  aliases?: string[];
+}
 
 export function rank<T extends Searchable>(items: readonly T[], input: string) {
   const query = input.trim();

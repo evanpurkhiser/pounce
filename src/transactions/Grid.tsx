@@ -48,14 +48,14 @@ import {
 import {TransactionTag} from './TransactionTag';
 import type {GridInteraction} from './useTransactionGrid';
 
-type InlineEditor = {
+interface InlineEditor {
   field: InlineEditorField;
   id: number;
   payees: string[];
   apply: (value: string) => void;
   cancel: () => void;
   leave: (value?: string) => void;
-};
+}
 
 type GridActions = Pick<GridInteraction, 'toggleRow' | 'toggleAll'> & {
   open: (field: Field, row: Row) => void;

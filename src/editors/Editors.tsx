@@ -34,12 +34,12 @@ import ui from '../ui/ui.module.css';
 
 import styles from './Editors.module.css';
 
-type TextEditorProps = {
+interface TextEditorProps {
   value: string;
   apply: (value: string) => void;
   cancel?: () => void;
   onLeave?: (value?: string) => void;
-};
+}
 
 function useTextDraft(
   {value, apply, cancel, onLeave}: TextEditorProps,
