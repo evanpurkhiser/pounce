@@ -119,9 +119,11 @@ test('an already-satisfied undo advances history with one read and no write', as
   const history = projectedHistory(await settled(session));
   expect(calls).toEqual(['read']);
   expect(history.undo.map(({edit}) => edit.label)).toEqual(['Changed note']);
-  expect(
-    history.redo.map(entry => (entry.kind === 'save' ? entry.entry : entry).edit.label),
-  ).toEqual(['Set tags']);
+  const redoLabels = history.redo.map(entry => {
+    const change = entry.kind === 'save' ? entry.entry : entry;
+    return change.edit.label;
+  });
+  expect(redoLabels).toEqual(['Set tags']);
 
   session.edits.replay('undo');
   await settled(session);

@@ -55,37 +55,41 @@ export function demoSource(): DataSource {
   };
   let rows: Row[] = [month, shiftMonth(month, -1), shiftMonth(month, -2)].flatMap(
     (date, index) =>
-      names.map((payee, position): Row => ({
-        id: index * 100 + position + 1,
-        date: `${date}-${String(24 - position)}`,
-        payee,
-        original_name: payee.toUpperCase(),
-        notes: position === 1 ? 'Produce and bread' : null,
-        category_id: categories[position] ?? null,
-        amount: (position * 6.37 + 4.15).toFixed(2),
-        currency: 'usd',
-        to_base: position * 6.37 + 4.15,
-        tag_ids:
-          position === 11
-            ? []
-            : position % 3 === 1
-              ? [2]
-              : position % 3 === 0
-                ? [1]
-                : [1, 3],
-        manual_account_id: position % 2 ? 1 : null,
-        plaid_account_id: position % 2 ? null : 2,
-        is_pending: position === 7,
-        status: position < 8 ? 'unreviewed' : 'reviewed',
-        created_at: `${date}-01T00:00:00Z`,
-        updated_at: `${date}-01T00:00:00Z`,
-        external_id: null,
-        recurring_id: null,
-        split_parent_id: null,
-        is_group_parent: false,
-        group_parent_id: null,
-        source: 'manual',
-      })),
+      names.map((payee, position): Row => {
+        const amount = position * 6.37 + 4.15;
+
+        return {
+          id: index * 100 + position + 1,
+          date: `${date}-${String(24 - position)}`,
+          payee,
+          original_name: payee.toUpperCase(),
+          notes: position === 1 ? 'Produce and bread' : null,
+          category_id: categories[position] ?? null,
+          amount: amount.toFixed(2),
+          currency: 'usd',
+          to_base: amount,
+          tag_ids:
+            position === 11
+              ? []
+              : position % 3 === 1
+                ? [2]
+                : position % 3 === 0
+                  ? [1]
+                  : [1, 3],
+          manual_account_id: position % 2 ? 1 : null,
+          plaid_account_id: position % 2 ? null : 2,
+          is_pending: position === 7,
+          status: position < 8 ? 'unreviewed' : 'reviewed',
+          created_at: `${date}-01T00:00:00Z`,
+          updated_at: `${date}-01T00:00:00Z`,
+          external_id: null,
+          recurring_id: null,
+          split_parent_id: null,
+          is_group_parent: false,
+          group_parent_id: null,
+          source: 'manual',
+        };
+      }),
   );
   return {
     async metadata() {
