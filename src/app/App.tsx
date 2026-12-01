@@ -190,6 +190,20 @@ function useWorkspaceData(session: Session, range: Range) {
   };
 }
 
+function workspaceRowEditors(surface: WorkspaceSurface | undefined, rows: Row[]) {
+  if (!surface || surface.kind === 'palette') {
+    return {};
+  }
+
+  const editorRow = rows.find(row => row.id === surface.id);
+  return {
+    rowEditor: surface,
+    editorRow,
+    inlineEditor: editorRow && surface.kind === 'inline' ? surface : undefined,
+    cellEditor: editorRow && surface.kind === 'cell' ? surface : undefined,
+  };
+}
+
 function useWorkspaceSurfaces(data: ReturnType<typeof useWorkspaceData>) {
   const {
     metadata,
@@ -201,11 +215,10 @@ function useWorkspaceSurfaces(data: ReturnType<typeof useWorkspaceData>) {
   const pendingFocus = useRef<() => HTMLElement | null>(undefined);
   const palette = surface?.kind === 'palette' ? surface : undefined;
   const overlay = palette?.overlay;
-  const rowEditor =
-    surface?.kind === 'inline' || surface?.kind === 'cell' ? surface : undefined;
-  const editorRow = rowEditor && visible.find(row => row.id === rowEditor.id);
-  const inlineEditor = editorRow && rowEditor?.kind === 'inline' ? rowEditor : undefined;
-  const cellEditor = editorRow && rowEditor?.kind === 'cell' ? rowEditor : undefined;
+  const {rowEditor, editorRow, inlineEditor, cellEditor} = workspaceRowEditors(
+    surface,
+    visible,
+  );
   const suspended = Boolean(palette) || Boolean(editorRow);
   const grid = useTransactionGrid(visible, suspended, commandButton, metadata);
 
@@ -796,6 +809,137 @@ function workspaceModal({
   return renderOverlay(overlay);
 }
 
+function WorkspaceStatus({data}: {data: ReturnType<typeof useWorkspaceData>}) {
+  const {edits, load, view} = data;
+
+  return (
+    <>
+      <footer className={`${ui.controls} ${styles.status}`}>
+        <span role="status">
+          {edits.busy
+            ? 'Saving…'
+            : load.isPending
+              ? 'Loading transactions…'
+              : transactionCountLabel(view.visible.length)}
+        </span>
+        {edits.canUndo && (
+          <button type="button" onClick={() => edits.replay('undo')}>
+            Undo
+          </button>
+        )}
+        {edits.canRedo && (
+          <button type="button" onClick={() => edits.replay('redo')}>
+            Redo
+          </button>
+        )}
+      </footer>
+      {edits.issues.length > 0 && (
+        <div className={styles.warning} role="alert">
+          <button type="button" onClick={edits.clearIssues}>
+            Dismiss
+          </button>
+          {edits.issues.map(issue => (
+            <p key={issue}>{issue}</p>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function WorkspaceOverlays({
+  data,
+  surfaces,
+  editors,
+  modal,
+}: {
+  data: ReturnType<typeof useWorkspaceData>;
+  surfaces: ReturnType<typeof useWorkspaceSurfaces>;
+  editors: ReturnType<typeof workspaceEditors>;
+  modal: ReturnType<typeof workspaceModal>;
+}) {
+  const {
+    metadata,
+    payees,
+    view: {visible},
+  } = data;
+  const {overlay, cellEditor, editorRow, cellEditorHandle, close, restoreFocus} =
+    surfaces;
+  const {changeRows, closeCellEditor, showEditor} = editors;
+
+  return (
+    <>
+      <Popover.Root
+        handle={cellEditorHandle}
+        open={Boolean(cellEditor)}
+        triggerId={
+          cellEditor ? cellEditorTriggerId(cellEditor.field, cellEditor.id) : null
+        }
+        onOpenChange={(open, {trigger, reason}) => {
+          if (!open) {
+            closeCellEditor(reason === 'escape-key');
+            return;
+          }
+
+          const cell = trigger?.closest<HTMLElement>('[data-editor-cell]');
+          const field = cell?.dataset.editorCell;
+          const id = cell?.closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
+          const row = visible.find(row => row.id === Number(id));
+          if (row && isCellEditorField(field)) {
+            showEditor(field, [row]);
+          }
+        }}
+      >
+        {cellEditor && editorRow && (
+          <Popover.Portal>
+            <Popover.Positioner
+              anchor={cellEditor.anchor}
+              align="start"
+              sideOffset={4}
+              className={paletteStyles.cellEditorPositioner}
+            >
+              <Popover.Popup
+                className={paletteStyles.cellEditorPopup}
+                aria-label={editTitle(cellEditor.field, false)}
+                initialFocus={false}
+                finalFocus={false}
+              >
+                <TransactionEditor
+                  key={cellEditor.field + cellEditor.id}
+                  field={cellEditor.field}
+                  rows={[editorRow]}
+                  metadata={metadata}
+                  payees={payees}
+                  close={() => closeCellEditor(true)}
+                  save={(label, patch) => {
+                    closeCellEditor(true);
+                    changeRows(label, [editorRow], patch);
+                  }}
+                />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        )}
+      </Popover.Root>
+      {modal && overlay && (
+        <Modal title={modal.title} close={close} restore={restoreFocus} back={modal.back}>
+          <div
+            key={
+              overlay.kind === 'facet'
+                ? `facet:${overlay.facet}`
+                : overlay.kind === 'edit'
+                  ? `edit:${overlay.field}`
+                  : overlay.kind
+            }
+          >
+            {modal.body}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
 function Workspace({
   session,
   live,
@@ -814,34 +958,21 @@ function Workspace({
   const data = useWorkspaceData(session, range);
   const surfaces = useWorkspaceSurfaces(data);
   const editors = workspaceEditors(data, surfaces);
-  const {
-    metadata,
-    metadataFailed,
-    metadataError,
-    refetchMetadata,
-    load,
-    edits,
-    view,
-    lookUp,
-    payees,
-  } = data;
+  const {metadata, metadataFailed, metadataError, refetchMetadata, load, view, lookUp} =
+    data;
   const {gridSort, search, visible} = view;
   const {
-    overlay,
     palette,
     grid,
     suspended,
     inlineEditor,
-    editorRow,
-    cellEditor,
     cellEditorHandle,
     commandButton,
     setSurface,
-    restoreFocus,
     open,
     close,
   } = surfaces;
-  const {changeRows, showEditor, closeCellEditor, finishInline} = editors;
+  const {showEditor, finishInline} = editors;
   const {selectedRows} = grid;
 
   function go(next: string) {
@@ -1006,7 +1137,7 @@ function Workspace({
             inlineEditor={
               inlineEditor && {
                 ...inlineEditor,
-                payees,
+                payees: data.payees,
                 apply: finishInline,
                 cancel: () => finishInline(),
                 leave: value => finishInline(value, false),
@@ -1015,35 +1146,7 @@ function Workspace({
             metadata={metadata}
             loading={load.isPending}
           />
-          <footer className={`${ui.controls} ${styles.status}`}>
-            <span role="status">
-              {edits.busy
-                ? 'Saving…'
-                : load.isPending
-                  ? 'Loading transactions…'
-                  : transactionCountLabel(visible.length)}
-            </span>
-            {edits.canUndo && (
-              <button type="button" onClick={() => edits.replay('undo')}>
-                Undo
-              </button>
-            )}
-            {edits.canRedo && (
-              <button type="button" onClick={() => edits.replay('redo')}>
-                Redo
-              </button>
-            )}
-          </footer>
-          {edits.issues.length > 0 && (
-            <div className={styles.warning} role="alert">
-              <button type="button" onClick={edits.clearIssues}>
-                Dismiss
-              </button>
-              {edits.issues.map(issue => (
-                <p key={issue}>{issue}</p>
-              ))}
-            </div>
-          )}
+          <WorkspaceStatus data={data} />
         </section>
         <Budget
           session={session}
@@ -1052,73 +1155,12 @@ function Workspace({
           hidden={!budgetOpen}
         />
       </main>
-      <Popover.Root
-        handle={cellEditorHandle}
-        open={Boolean(cellEditor)}
-        triggerId={
-          cellEditor ? cellEditorTriggerId(cellEditor.field, cellEditor.id) : null
-        }
-        onOpenChange={(open, {trigger, reason}) => {
-          if (!open) {
-            closeCellEditor(reason === 'escape-key');
-            return;
-          }
-
-          const cell = trigger?.closest<HTMLElement>('[data-editor-cell]');
-          const field = cell?.dataset.editorCell;
-          const id = cell?.closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
-          const row = visible.find(row => row.id === Number(id));
-          if (row && isCellEditorField(field)) {
-            showEditor(field, [row]);
-          }
-        }}
-      >
-        {cellEditor && editorRow && (
-          <Popover.Portal>
-            <Popover.Positioner
-              anchor={cellEditor.anchor}
-              align="start"
-              sideOffset={4}
-              className={paletteStyles.cellEditorPositioner}
-            >
-              <Popover.Popup
-                className={paletteStyles.cellEditorPopup}
-                aria-label={editTitle(cellEditor.field, false)}
-                initialFocus={false}
-                finalFocus={false}
-              >
-                <TransactionEditor
-                  key={cellEditor.field + cellEditor.id}
-                  field={cellEditor.field}
-                  rows={[editorRow]}
-                  metadata={metadata}
-                  payees={payees}
-                  close={() => closeCellEditor(true)}
-                  save={(label, patch) => {
-                    closeCellEditor(true);
-                    changeRows(label, [editorRow], patch);
-                  }}
-                />
-              </Popover.Popup>
-            </Popover.Positioner>
-          </Popover.Portal>
-        )}
-      </Popover.Root>
-      {modal && overlay && (
-        <Modal title={modal.title} close={close} restore={restoreFocus} back={modal.back}>
-          <div
-            key={
-              overlay.kind === 'facet'
-                ? `facet:${overlay.facet}`
-                : overlay.kind === 'edit'
-                  ? `edit:${overlay.field}`
-                  : overlay.kind
-            }
-          >
-            {modal.body}
-          </div>
-        </Modal>
-      )}
+      <WorkspaceOverlays
+        data={data}
+        surfaces={surfaces}
+        editors={editors}
+        modal={modal}
+      />
     </>
   );
 }

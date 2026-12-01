@@ -57,20 +57,24 @@ function useTextDraft(
     setDraft(next);
   }
 
+  const {allowEmpty = false, mixed = false} = options ?? {};
+
+  function changedText(next: string | undefined): next is string {
+    return (
+      next !== undefined && (allowEmpty || next.length > 0) && (mixed || next !== value)
+    );
+  }
+
   function finish(leave: boolean, confirmed = pending.current) {
     const next = confirmed?.trim();
-    if (!leave && next === '' && !options?.allowEmpty) {
+    if (!leave && next === '' && !allowEmpty) {
       return;
     }
 
     pending.current = undefined;
-    const changed =
-      next !== undefined &&
-      (options?.allowEmpty || next.length > 0) &&
-      (options?.mixed || next !== value);
     if (leave && onLeave) {
-      onLeave(changed ? next : undefined);
-    } else if (changed) {
+      onLeave(changedText(next) ? next : undefined);
+    } else if (changedText(next)) {
       apply(next);
     } else if (!leave) {
       cancel?.();

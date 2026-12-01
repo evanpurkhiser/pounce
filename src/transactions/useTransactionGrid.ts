@@ -87,6 +87,39 @@ function moveToEdge(
   }
 }
 
+function pageRowDistance(
+  fraction: number | undefined,
+  focused: HTMLElement | null,
+  viewport: HTMLElement | null,
+) {
+  if (!fraction) {
+    return 1;
+  }
+
+  const row = focused?.closest<HTMLTableRowElement>('tr');
+  if (!row || !viewport) {
+    return 1;
+  }
+
+  const height = Math.min(viewport.clientHeight, window.innerHeight);
+  return Math.max(1, Math.floor((height * fraction) / Math.max(1, row.offsetHeight)));
+}
+
+function verticalDestination(
+  order: number[],
+  from: number | undefined,
+  direction: -1 | 1,
+  distance: number,
+) {
+  const index = from === undefined ? -1 : order.indexOf(from);
+  if (index < 0) {
+    return {id: order[direction > 0 ? 0 : order.length - 1], fromFirstRow: false};
+  }
+
+  const next = Math.min(order.length - 1, Math.max(0, index + direction * distance));
+  return {id: order[next], fromFirstRow: index === 0};
+}
+
 function useGridSelection(order: number[], visible: Set<number>) {
   const [selection, setSelection] = useState(emptySelection);
   const selected = useMemo(
@@ -303,6 +336,20 @@ export function useTransactionGrid(
     return hasFocus ? selectedRows : [];
   }
 
+  function focusVerticalDestination(
+    id: number,
+    cell: HTMLTableCellElement | null | undefined,
+    toHeader: boolean,
+  ) {
+    if (!cell) {
+      focusRow(id);
+      return;
+    }
+
+    const row = toHeader ? (tableElement()?.tHead?.rows[0] ?? null) : rowElement(id);
+    focusCell(row, cell.cellIndex);
+  }
+
   function move(direction: -1 | 1, extend = false, pageFraction?: number) {
     if (!order.length) {
       return;
@@ -310,45 +357,23 @@ export function useTransactionGrid(
 
     const focused = focusedElement();
     const cell = focused?.closest<HTMLTableCellElement>('th,td');
-    const column = cell?.cellIndex;
-    if (column !== undefined && cell?.closest('thead')) {
+    if (cell?.closest('thead')) {
       if (direction > 0) {
-        focusCell(rowElement(order[0]), column);
+        focusCell(rowElement(order[0]), cell.cellIndex);
       }
       return;
     }
 
     const from = rowId(focused);
-    const index = from === undefined ? -1 : order.indexOf(from);
-    const pageRow = pageFraction && focused?.closest<HTMLTableRowElement>('tr');
-    const distance =
-      pageFraction && pageRow && ref.current
-        ? Math.max(
-            1,
-            Math.floor(
-              (Math.min(ref.current.clientHeight, window.innerHeight) * pageFraction) /
-                Math.max(1, pageRow.offsetHeight),
-            ),
-          )
-        : 1;
-    const to =
-      order[
-        index < 0
-          ? direction > 0
-            ? 0
-            : order.length - 1
-          : Math.min(order.length - 1, Math.max(0, index + direction * distance))
-      ];
+    const distance = pageRowDistance(pageFraction, focused, ref.current);
+    const {id: to, fromFirstRow} = verticalDestination(order, from, direction, distance);
     if (extend && from !== undefined && to !== from) {
       selection.extend(from, to, true);
     }
-    if (column === undefined) {
-      focusRow(to);
-    } else if (direction < 0 && index === 0 && pageFraction === undefined && !extend) {
-      focusCell(tableElement()?.tHead?.rows[0] ?? null, column);
-    } else {
-      focusCell(rowElement(to), column);
-    }
+
+    const toHeader =
+      direction < 0 && fromFirstRow && pageFraction === undefined && !extend;
+    focusVerticalDestination(to, cell, toHeader);
   }
 
   function jumpToEdge(edge: 'first' | 'last') {
@@ -433,27 +458,8 @@ export function useTransactionGrid(
     event.preventDefault();
   }
 
-  function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
-    const target = event.target;
-    if (
-      !hasFocus ||
-      suspended ||
-      event.defaultPrevented ||
-      event.nativeEvent.isComposing ||
-      !(target instanceof HTMLElement) ||
-      !event.currentTarget.contains(target) ||
-      target.closest('textarea,input:not([type=checkbox]),[contenteditable=true]')
-    ) {
-      return;
-    }
-
+  function onNavigationKey(event: KeyboardEvent<HTMLDivElement>, target: HTMLElement) {
     const row = target.closest<HTMLTableRowElement>('tr');
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
-      event.preventDefault();
-      selection.selectAll(active);
-      return;
-    }
-
     switch (event.key) {
       case 'ArrowDown':
       case 'ArrowUp':
@@ -478,14 +484,47 @@ export function useTransactionGrid(
       case 'End':
         moveToEdge(event, row, first => rowElement(first ? order[0] : order.at(-1)));
         break;
-      case ' ':
-        if (active === undefined || target.closest('button,input')) {
-          return;
-        }
-        event.preventDefault();
-        toggleTransaction(active, event.shiftKey);
-        break;
     }
+  }
+
+  function toggleSelectionFromKey(
+    event: KeyboardEvent<HTMLDivElement>,
+    target: HTMLElement,
+  ) {
+    if (active === undefined || target.closest('button,input')) {
+      return;
+    }
+
+    event.preventDefault();
+    toggleTransaction(active, event.shiftKey);
+  }
+
+  function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (
+      !hasFocus ||
+      suspended ||
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      !(target instanceof HTMLElement) ||
+      !event.currentTarget.contains(target) ||
+      target.closest('textarea,input:not([type=checkbox]),[contenteditable=true]')
+    ) {
+      return;
+    }
+
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selection.selectAll(active);
+      return;
+    }
+
+    if (event.key === ' ') {
+      toggleSelectionFromKey(event, target);
+      return;
+    }
+
+    onNavigationKey(event, target);
   }
 
   return {

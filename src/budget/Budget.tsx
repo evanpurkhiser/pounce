@@ -66,23 +66,14 @@ function groupTargets(rows: BudgetRow[], metadata?: Metadata): BudgetNode[] {
   return nodes;
 }
 
-export const Budget = memo(function Budget({
-  session,
-  month,
-  metadata,
-  hidden,
-}: {
-  session: Session;
-  month: string;
-  metadata?: Metadata;
-  hidden: boolean;
-}) {
+function useBudgetTargets(session: Session, month: string, metadata?: Metadata) {
   const range = monthRange(month);
   const budget = useQuery({
     queryKey: ['budget', month],
     queryFn: ({signal}) => session.source.summary(range, signal),
   });
-  const padding = metadata?.cadence === 'year' ? 12 : 2;
+  const cadence = metadata?.cadence;
+  const padding = cadence === 'year' ? 12 : 2;
   const periods = useQuery({
     queryKey: ['budget', month, 'periods', padding],
     enabled: Boolean(metadata) && budget.data?.aligned === false,
@@ -130,6 +121,21 @@ export const Budget = memo(function Budget({
         ],
     metadata,
   );
+  return {budget, periods, targets, cadence: cadence ?? 'custom'};
+}
+
+export const Budget = memo(function Budget({
+  session,
+  month,
+  metadata,
+  hidden,
+}: {
+  session: Session;
+  month: string;
+  metadata?: Metadata;
+  hidden: boolean;
+}) {
+  const {budget, periods, targets, cadence} = useBudgetTargets(session, month, metadata);
   const currency = metadata?.currency ?? 'usd';
   const formatBudget = (amount: number) => money(amount, currency, 0);
 
@@ -186,10 +192,7 @@ export const Budget = memo(function Budget({
             <p>No category targets for this month.</p>
           )}
           {budget.data?.aligned === false && (
-            <p>
-              Budget cadence: {metadata?.cadence ?? 'custom'}. Targets are grouped by
-              budget period.
-            </p>
+            <p>Budget cadence: {cadence}. Targets are grouped by budget period.</p>
           )}
           {periods.isFetching && <p role="status">Loading budget periods…</p>}
           {periods.isError && (

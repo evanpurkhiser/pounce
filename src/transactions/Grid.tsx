@@ -242,6 +242,59 @@ const TransactionTable = memo(function TransactionTable({
   );
 });
 
+function TransactionAmount({transaction}: {transaction: Row}) {
+  const amount = Number(transaction.amount);
+  // Lunch Money uses negative amounts for credits.
+  const isCredit = amount < 0;
+
+  return (
+    <span className={styles.amountContent}>
+      <span className={styles.amountIndicators}>
+        {transaction.is_group_parent && (
+          <span role="img" aria-label="Transaction group" title="Transaction group">
+            <Group className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+        {(transaction.is_split_parent ||
+          typeof transaction.split_parent_id === 'number') && (
+          <span role="img" aria-label="Split transaction" title="Split transaction">
+            <Split className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+        {typeof transaction.recurring_id === 'number' && (
+          <span
+            role="img"
+            aria-label="Recurring transaction"
+            title="Recurring transaction"
+          >
+            <Repeat2 className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+      </span>
+      <span className={isCredit ? styles.creditAmount : undefined}>
+        {isCredit ? '+' : ''}
+        {money(Math.abs(amount), transaction.currency)}
+      </span>
+    </span>
+  );
+}
+
+function TransactionReview({transaction}: {transaction: Row}) {
+  const reviewed = transaction.status === 'reviewed';
+  const Icon = reviewIcons[reviewed ? 'reviewed' : 'unreviewed'];
+  const label = reviewLabel(transaction);
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-reviewed={reviewed || undefined}
+    >
+      <Icon className={ui.actionIcon} aria-hidden />
+    </span>
+  );
+}
+
 function TransactionColumnHeader({
   header,
   label,
@@ -417,6 +470,26 @@ const TransactionRow = memo(function TransactionRow({
     );
   }
 
+  function noteContent() {
+    if (inlineEditor?.field === 'note') {
+      return (
+        <NoteEditor
+          inline
+          value={notes ?? ''}
+          apply={inlineEditor.apply}
+          cancel={inlineEditor.cancel}
+          onLeave={inlineEditor.leave}
+        />
+      );
+    }
+
+    return editable(
+      'note',
+      notes ?? '',
+      notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
+    );
+  }
+
   function cellContent(column: string) {
     switch (column) {
       case 'selection':
@@ -443,58 +516,10 @@ const TransactionRow = memo(function TransactionRow({
         ) : (
           editable('payee', payee)
         );
-      case 'amount': {
-        const amount = Number(transaction.amount);
-        // Lunch Money uses negative amounts for credits.
-        const isCredit = amount < 0;
-
-        return (
-          <span className={styles.amountContent}>
-            <span className={styles.amountIndicators}>
-              {transaction.is_group_parent && (
-                <span role="img" aria-label="Transaction group" title="Transaction group">
-                  <Group className={ui.actionIcon} aria-hidden />
-                </span>
-              )}
-              {(transaction.is_split_parent ||
-                typeof transaction.split_parent_id === 'number') && (
-                <span role="img" aria-label="Split transaction" title="Split transaction">
-                  <Split className={ui.actionIcon} aria-hidden />
-                </span>
-              )}
-              {typeof transaction.recurring_id === 'number' && (
-                <span
-                  role="img"
-                  aria-label="Recurring transaction"
-                  title="Recurring transaction"
-                >
-                  <Repeat2 className={ui.actionIcon} aria-hidden />
-                </span>
-              )}
-            </span>
-            <span className={isCredit ? styles.creditAmount : undefined}>
-              {isCredit ? '+' : ''}
-              {money(Math.abs(amount), transaction.currency)}
-            </span>
-          </span>
-        );
-      }
+      case 'amount':
+        return <TransactionAmount transaction={transaction} />;
       case 'note':
-        return inlineEditor?.field === 'note' ? (
-          <NoteEditor
-            inline
-            value={notes ?? ''}
-            apply={inlineEditor.apply}
-            cancel={inlineEditor.cancel}
-            onLeave={inlineEditor.leave}
-          />
-        ) : (
-          editable(
-            'note',
-            notes ?? '',
-            notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
-          )
-        );
+        return noteContent();
       case 'tags':
         return editable(
           'tags',
@@ -504,21 +529,8 @@ const TransactionRow = memo(function TransactionRow({
             ))}
           </span>,
         );
-      case 'review': {
-        const reviewed = transaction.status === 'reviewed';
-        const Icon = reviewIcons[reviewed ? 'reviewed' : 'unreviewed'];
-        const label = reviewLabel(transaction);
-        return (
-          <span
-            role="img"
-            aria-label={label}
-            title={label}
-            data-reviewed={reviewed || undefined}
-          >
-            <Icon className={ui.actionIcon} aria-hidden />
-          </span>
-        );
-      }
+      case 'review':
+        return <TransactionReview transaction={transaction} />;
     }
   }
 
