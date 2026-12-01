@@ -76,18 +76,18 @@ async function readRows(source: DataSource, ids: number[]) {
     const start = index * batchSize;
     return ids.slice(start, start + batchSize);
   });
-  const rows = await Array.fromAsync(batches, batch =>
-    Promise.all(
-      batch.map(async id => {
-        const row = await source.get(id);
-        if (row.id !== id) {
-          throw new Error(`Lunch Money did not return transaction #${id}.`);
-        }
+  const rows = await Array.fromAsync(batches, batch => {
+    const pendingReads = batch.map(async id => {
+      const row = await source.get(id);
+      if (row.id !== id) {
+        throw new Error(`Lunch Money did not return transaction #${id}.`);
+      }
 
-        return row;
-      }),
-    ),
-  );
+      return row;
+    });
+
+    return Promise.all(pendingReads);
+  });
   return rows.flat();
 }
 
