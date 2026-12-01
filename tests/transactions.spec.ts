@@ -1374,12 +1374,12 @@ test('command search shows category values only within the filter scope', async 
     ).toBeAttached();
 
     await search.fill('Dining out');
-    await expect(
-      dialog(page).getByRole('option', {
-        name: 'Category › Food › Dining out',
-        exact: true,
-      }),
-    ).toBeVisible();
+    const diningOutOption = dialog(page).getByRole('option', {
+      name: 'Category › Food › Dining out',
+      exact: true,
+    });
+
+    await expect(diningOutOption).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(
       page.getByRole('button', {name: 'Remove filter Dining out'}),
