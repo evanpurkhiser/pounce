@@ -10,21 +10,15 @@ interface CategoryNode extends Category {
 interface CategoryChoice {
   id: string;
   label: string;
-  aliases: string[];
+  aliases?: string[];
   group?: boolean;
   groupLabel?: string;
 }
-
-const categoryAliases: Record<string, string[]> = {
-  'dining out': ['restaurants', 'eating out'],
-  restaurants: ['dining out', 'eating out'],
-};
 
 const uncategorizedId = 0;
 const uncategorized = {
   id: String(uncategorizedId),
   label: 'Uncategorized',
-  aliases: ['no category'],
 };
 
 export function categoryKey(id: number | null) {
@@ -41,10 +35,7 @@ function choice(category: Category, groupLabel?: string): CategoryChoice {
     id: categoryKey(category.id),
     label: category.name,
     groupLabel,
-    aliases: [
-      ...(categoryAliases[category.name.toLowerCase()] ?? []),
-      ...(groupLabel ? [groupLabel] : []),
-    ],
+    aliases: groupLabel ? [groupLabel] : undefined,
   };
 }
 
