@@ -44,6 +44,18 @@ export function canGroupTransaction(row: Row) {
   );
 }
 
+export function canChangeGroupMembership(row: Row) {
+  return (
+    row.is_group_parent &&
+    !isGroupPreview(row) &&
+    !row.is_pending &&
+    row.status !== 'delete_pending' &&
+    typeof row.recurring_id !== 'number' &&
+    !row.files?.length &&
+    (row.children?.length ?? 0) >= 2
+  );
+}
+
 export function canGroupSelection(rows: Row[]) {
   return (
     rows.length >= 2 &&

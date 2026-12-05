@@ -143,6 +143,11 @@ export function Workspace({
         <button
           type="button"
           ref={commandButton}
+          onMouseDown={event => {
+            if (event.button === 0 && !suspended && grid.focusedRow) {
+              event.preventDefault();
+            }
+          }}
           onClick={() => open({kind: 'commands'})}
         >
           Commands <KeyboardShortcut binding={shortcuts.commands} />

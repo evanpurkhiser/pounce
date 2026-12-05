@@ -39,7 +39,13 @@ export function useWorkspaceShortcuts({
   const canNavigateRows = !suspended && visible.length > 0;
   const enterGridKeys = canNavigateRows && !grid.hasFocus;
   const readyForEdit = !load.isPending;
-  const grouping = readyForEdit ? groupCommands(grid.selectedRows, saveGroup) : [];
+  const {focusedRow, selectedRows} = grid;
+  const groupTargets = selectedRows.length
+    ? selectedRows
+    : focusedRow
+      ? [focusedRow]
+      : [];
+  const grouping = readyForEdit ? groupCommands(groupTargets, saveGroup) : [];
   useHotkeys([
     {
       hotkey: shortcuts.commands,
