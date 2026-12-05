@@ -21,7 +21,10 @@ export function groupCommands(
       completion: 'Grouped transactions',
       icon: Group,
       targets:
-        canGroupSelection(rows) && rows.every(row => !row.is_group_parent) ? rows : [],
+        canGroupSelection(rows) &&
+        rows.every(row => !row.is_group_parent || canChangeGroupMembership(row))
+          ? rows
+          : [],
     },
     {
       kind: 'ungroup',

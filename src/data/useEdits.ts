@@ -59,9 +59,13 @@ export function useEdits({edits}: Session, rows: Row[], currency?: Row['currency
       const {
         kind,
         label,
-        result: {applied, savedCount, issues},
+        result: {applied, savedCount, interruptedLabel, issues},
       } = result;
-      if (applied && kind === 'save') {
+      if (applied && interruptedLabel && issues.length) {
+        toast.warning(interruptedLabel, {
+          description: 'Undo is available for confirmed changes.',
+        });
+      } else if (applied && kind === 'save') {
         toast.success(label, {
           description:
             savedCount === undefined
