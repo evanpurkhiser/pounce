@@ -12,8 +12,6 @@ const refreshToken = 'mock-oauth-refresh-token';
 const rotatedAccessToken = 'rotated-oauth-access-token';
 const rotatedRefreshToken = 'rotated-oauth-refresh-token';
 
-test.skip(!clientId, 'External OAuth test builds must supply the test client ID.');
-
 async function authorize(page: Page) {
   await page.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
     route.fulfill({json: discoveryDocument}),

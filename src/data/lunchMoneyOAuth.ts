@@ -9,16 +9,14 @@ const issuer = new URL('https://api-alpha.lunchmoney.dev');
  */
 export const alphaApi = new URL('/v2', issuer).href;
 
-const clientId = (
-  import.meta.env.VITE_LUNCH_MONEY_ALPHA_CLIENT_ID as string | undefined
-)?.trim();
+const client: oauth.Client = {
+  client_id: import.meta.env.VITE_LUNCH_MONEY_ALPHA_CLIENT_ID,
+};
 const clientAuth = oauth.None();
 const expiryBuffer = 30_000;
 const requestTimeout = 15_000;
 const attemptKey = 'pounce.lunchMoneyOAuthAttempt';
-const connectionKey = clientId
-  ? `pounce.lunchMoneyOAuthConnection.${clientId}`
-  : undefined;
+const connectionKey = `pounce.lunchMoneyOAuthConnection.${client.client_id}`;
 const redirectUri = () => new URL('/', location.origin).href;
 
 const authorizationAttempt = z.tuple([z.string(), z.string()]);
@@ -44,38 +42,18 @@ const connectionRecord = z.union([storedConnection, interruptedRefresh]);
  */
 export type OAuthConnection = z.infer<typeof storedConnection> & {temporary?: true};
 
-export class OAuthConfigurationError extends Error {
-  constructor() {
-    super('This Pounce deployment needs a Lunch Money client ID.');
-  }
-}
-
 export class OAuthReconnectError extends Error {
   constructor() {
     super('The Lunch Money connection ended. Connect again to continue.');
   }
 }
 
-function configuredClient() {
-  if (!clientId) {
-    throw new OAuthConfigurationError();
-  }
-
-  return {client_id: clientId};
-}
-
-function configuredConnectionKey() {
-  if (!connectionKey) {
-    throw new OAuthConfigurationError();
-  }
-
-  return connectionKey;
-}
-
-function readConnection(key: string) {
+function readConnection() {
   try {
-    return z.safeParse(connectionRecord, JSON.parse(localStorage.getItem(key) ?? 'null'))
-      .data;
+    return z.safeParse(
+      connectionRecord,
+      JSON.parse(localStorage.getItem(connectionKey) ?? 'null'),
+    ).data;
   } catch {
     // Treat unavailable storage and malformed records as missing connections.
   }
@@ -85,24 +63,22 @@ function connectionId(connection: OAuthConnection) {
   return connection.id ?? connection.accessToken;
 }
 
-function withConnectionLock<T>(key: string, operation: () => Promise<T> | T) {
-  return navigator.locks?.request(key, operation) ?? Promise.resolve().then(operation);
+function withConnectionLock<T>(operation: () => Promise<T> | T) {
+  return (
+    navigator.locks?.request(connectionKey, operation) ??
+    Promise.resolve().then(operation)
+  );
 }
 
 export function restoreOAuthConnection() {
-  if (!connectionKey) {
-    return;
-  }
-
-  const key = connectionKey;
-  return withConnectionLock(key, () => {
-    const connection = readConnection(key);
+  return withConnectionLock(() => {
+    const connection = readConnection();
     if (!connection) {
       return;
     }
 
     if ('refreshing' in connection) {
-      localStorage.removeItem(key);
+      localStorage.removeItem(connectionKey);
       throw new OAuthReconnectError();
     }
 
@@ -110,7 +86,7 @@ export function restoreOAuthConnection() {
       return connection;
     }
 
-    localStorage.removeItem(key);
+    localStorage.removeItem(connectionKey);
   });
 }
 
@@ -125,10 +101,9 @@ export function watchOAuthConnection(
     return;
   }
 
-  const key = configuredConnectionKey();
   const id = connectionId(connection);
   function check() {
-    const stored = readConnection(key);
+    const stored = readConnection();
     const currentId =
       stored && ('refreshing' in stored ? stored.id : connectionId(stored));
     if (currentId !== id) {
@@ -137,7 +112,7 @@ export function watchOAuthConnection(
   }
 
   function storageChanged(event: StorageEvent) {
-    if (event.key === key || event.key === null) {
+    if (event.key === connectionKey || event.key === null) {
       check();
     }
   }
@@ -156,16 +131,15 @@ function accessTokenFor(connection: OAuthConnection, rejectedToken?: string) {
     throw new OAuthReconnectError();
   }
 
-  const key = configuredConnectionKey();
-  return withConnectionLock(key, () => {
-    const stored = readConnection(key);
+  return withConnectionLock(() => {
+    const stored = readConnection();
     if (!stored) {
       throw new OAuthReconnectError();
     }
 
     if ('refreshing' in stored) {
       if (stored.id === connectionId(connection)) {
-        localStorage.removeItem(key);
+        localStorage.removeItem(connectionKey);
       }
       throw new OAuthReconnectError();
     }
@@ -183,24 +157,19 @@ function accessTokenFor(connection: OAuthConnection, rejectedToken?: string) {
     }
 
     if (!stored.refreshToken || !navigator.locks) {
-      localStorage.removeItem(key);
+      localStorage.removeItem(connectionKey);
       throw new OAuthReconnectError();
     }
 
-    return refreshConnection(key, stored, stored.refreshToken);
+    return refreshConnection(stored, stored.refreshToken);
   });
 }
 
-async function refreshConnection(
-  key: string,
-  connection: OAuthConnection,
-  refreshToken: string,
-) {
-  const client = configuredClient();
+async function refreshConnection(connection: OAuthConnection, refreshToken: string) {
   const server = await discover();
   // Persist the marker before sending the token. A lost response can leave it consumed.
   localStorage.setItem(
-    key,
+    connectionKey,
     JSON.stringify({refreshing: true, id: connectionId(connection)}),
   );
   try {
@@ -219,18 +188,18 @@ async function refreshConnection(
       throw new OAuthReconnectError();
     }
 
-    localStorage.setItem(key, JSON.stringify({...connection, ...refreshed}));
+    localStorage.setItem(connectionKey, JSON.stringify({...connection, ...refreshed}));
     return refreshed.accessToken;
   } catch (error) {
     if (
       error instanceof oauth.ResponseBodyError &&
       error.error === 'temporarily_unavailable'
     ) {
-      localStorage.setItem(key, JSON.stringify(connection));
+      localStorage.setItem(connectionKey, JSON.stringify(connection));
       throw error;
     }
 
-    localStorage.removeItem(key);
+    localStorage.removeItem(connectionKey);
     throw new OAuthReconnectError();
   }
 }
@@ -294,7 +263,6 @@ async function discover() {
  * Redirects to Lunch Money, keeping the state and PKCE verifier in this tab.
  */
 export async function startOAuth() {
-  const client = configuredClient();
   const server = await discover();
   const verifier = oauth.generateRandomCodeVerifier();
   const state = oauth.generateRandomState();
@@ -349,11 +317,9 @@ async function exchange(callback: URL): Promise<OAuthConnection> {
   }
 
   const [state, verifier] = z.parse(authorizationAttempt, JSON.parse(stored ?? 'null'));
-  const client = configuredClient();
   const server = await discover();
   const parameters = oauth.validateAuthResponse(server, client, callback, state);
-  const key = configuredConnectionKey();
-  return withConnectionLock(key, async () => {
+  return withConnectionLock(async () => {
     const response = await oauth.authorizationCodeGrantRequest(
       server,
       client,
@@ -374,7 +340,7 @@ async function exchange(callback: URL): Promise<OAuthConnection> {
     const {budget_name: budgetName} = z.parse(budgetIdentity, await api.user.getMe());
     const connection = {...tokens, budgetName, id: crypto.randomUUID()};
     try {
-      localStorage.setItem(key, JSON.stringify(connection));
+      localStorage.setItem(connectionKey, JSON.stringify(connection));
       return connection;
     } catch (error) {
       if (connection.refreshToken) {
@@ -409,16 +375,15 @@ export function disconnectOAuth(connection: OAuthConnection) {
     return revokeOAuth(connection.accessToken, false);
   }
 
-  const key = configuredConnectionKey();
-  return withConnectionLock(key, async () => {
-    const stored = readConnection(key);
+  return withConnectionLock(async () => {
+    const stored = readConnection();
     if (!stored) {
       return;
     }
 
     if ('refreshing' in stored) {
       if (stored.id === connectionId(connection)) {
-        localStorage.removeItem(key);
+        localStorage.removeItem(connectionKey);
         throw new OAuthReconnectError();
       }
       return;
@@ -428,7 +393,7 @@ export function disconnectOAuth(connection: OAuthConnection) {
       return;
     }
 
-    localStorage.removeItem(key);
+    localStorage.removeItem(connectionKey);
     await revokeOAuth(
       stored.refreshToken ?? stored.accessToken,
       Boolean(stored.refreshToken),
@@ -437,7 +402,6 @@ export function disconnectOAuth(connection: OAuthConnection) {
 }
 
 async function revokeOAuth(token: string, hasRefreshToken: boolean) {
-  const client = configuredClient();
   const server = await discover();
   const response = await oauth.revocationRequest(server, client, clientAuth, token, {
     additionalParameters: {

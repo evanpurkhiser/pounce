@@ -2,7 +2,7 @@ import {useState} from 'react';
 
 import {toast} from 'sonner';
 
-import {OAuthConfigurationError, startOAuth} from '../data/lunchMoneyOAuth';
+import {startOAuth} from '../data/lunchMoneyOAuth';
 import ui from '../ui/ui.module.css';
 
 export function LunchMoneyConnection({
@@ -18,12 +18,8 @@ export function LunchMoneyConnection({
     setRedirecting(true);
     try {
       await startOAuth();
-    } catch (error) {
-      toast.error(
-        error instanceof OAuthConfigurationError
-          ? error.message
-          : 'Could not start the Lunch Money authorization. Try again.',
-      );
+    } catch {
+      toast.error('Could not start the Lunch Money authorization. Try again.');
       setRedirecting(false);
     }
   }

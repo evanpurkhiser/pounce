@@ -22,7 +22,7 @@ and keep your budget in view as you review.
 ```sh
 mise install
 npm ci
-npm run dev
+VITE_LUNCH_MONEY_ALPHA_CLIENT_ID=your-client-id npm run dev
 ```
 
 Pounce opens with sample data.
@@ -32,8 +32,8 @@ Pounce saves live edits directly to Lunch Money.
 The browser remembers the connection across reloads and renews it
 while Lunch Money accepts its refresh token.
 
-When hosting Pounce, set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to your registered
-Lunch Money OAuth client ID before serving or building the app.
+Set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to your registered Lunch Money OAuth
+client ID before starting the development server or building the app.
 Register the app's exact root URL, including the trailing slash,
 as a redirect URI.
 Include the `offline_access` scope in the OAuth client registration to enable
@@ -45,5 +45,8 @@ Browser refresh requires Web Locks support in a secure context.
 Run `npx playwright install chromium` once,
 then `npm test` to run the acceptance suite against sample data
 and a mocked API.
+When testing an existing build with `POUNCE_TEST_URL`,
+set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to the client ID used to build it.
+
 See the [transaction workflow spec](docs/command-palette.md)
 for keyboard behavior and API details.

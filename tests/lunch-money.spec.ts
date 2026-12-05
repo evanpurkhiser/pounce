@@ -3,11 +3,9 @@ import {expect, test, type Page} from '@playwright/test';
 import {monthRange, currentMonth, type Patch} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 
-import {clientId, connectionKey, discoveryDocument, issuer} from './lunch-money-fixture';
+import {connectionKey, discoveryDocument, issuer} from './lunch-money-fixture';
 
 const accessToken = 'test-only-token';
-
-test.skip(!clientId, 'External test builds must supply the Lunch Money client ID.');
 
 test.use({
   storageState: async ({baseURL}, setStorageState) => {
