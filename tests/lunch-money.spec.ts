@@ -359,7 +359,12 @@ test('loads a connected budget, handles API errors, and restores the connection 
   });
 });
 
-async function openWithPausedWrites(page: Page, failAt?: number, source = demoSource()) {
+async function openWithPausedWrites(
+  page: Page,
+  failAt?: number,
+  source = demoSource(),
+  pauseUngroup = false,
+) {
   const requests: string[] = [];
   const responses: Array<(value: void) => void> = [];
   async function respondToPausedUpdate(route: Route, id: number) {
@@ -385,6 +390,15 @@ async function openWithPausedWrites(page: Page, failAt?: number, source = demoSo
     return jsonReply(route)(await source.group(group), 201);
   }
 
+  async function respondToUngroup(route: Route, path: string) {
+    if (pauseUngroup) {
+      requests.push('ungroup');
+      await new Promise<void>(resolve => responses.push(resolve));
+    }
+    await source.ungroup(Number(path.split('/').at(-1)));
+    return route.fulfill({status: 204, headers: {'access-control-allow-origin': '*'}});
+  }
+
   await page.addInitScript(() =>
     localStorage.setItem('pounce.lunchMoneyToken', 'test-only-token'),
   );
@@ -399,8 +413,7 @@ async function openWithPausedWrites(page: Page, failAt?: number, source = demoSo
     }
 
     if (path.startsWith('/transactions/group/') && request.method() === 'DELETE') {
-      await source.ungroup(Number(path.split('/').at(-1)));
-      return route.fulfill({status: 204, headers: {'access-control-allow-origin': '*'}});
+      return respondToUngroup(route, path);
     }
 
     if (request.method() === 'PUT') {
@@ -600,6 +613,39 @@ test('undo restores group selection while the group is still saving', async ({pa
   await expect(page.getByText('Undo complete', {exact: true})).toBeVisible();
   await expect(first.getByRole('checkbox')).toBeChecked();
   await expect(second.getByRole('checkbox')).toBeChecked();
+});
+
+test('ungrouping previews its members and can be undone while saving', async ({page}) => {
+  const source = demoSource();
+  const {date} = await source.get(2);
+  const original = await source.group({ids: [2, 3], date, payee: 'Shared purchases'});
+  const {finishWrite, requests} = await openWithPausedWrites(
+    page,
+    undefined,
+    source,
+    true,
+  );
+  const group = page.getByRole('row').filter({hasText: 'Shared purchases'});
+  const first = page.locator('[data-row-id="2"]');
+  const second = page.locator('[data-row-id="3"]');
+  await group.focus();
+  await page.keyboard.press('ControlOrMeta+Shift+g');
+
+  await expect.poll(() => requests).toEqual(['ungroup']);
+  await expect(group).toHaveCount(0);
+  await expect(first).toBeVisible();
+  await expect(second).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(group).toBeVisible();
+  await expect(first).toHaveCount(0);
+
+  await finishWrite(0);
+  await expect.poll(() => requests).toEqual(['ungroup', 'group']);
+  await finishWrite(1);
+  await expect(page.getByText('Undo complete', {exact: true})).toBeVisible();
+  await expect(group).toHaveAttribute('data-row-id', /^[0-9]+$/);
+  const restoredId = Number(await group.getAttribute('data-row-id'));
+  expect(restoredId).toBeGreaterThan(original.id);
 });
 
 test('undo and redo edit the queue before making another request', async ({page}) => {
