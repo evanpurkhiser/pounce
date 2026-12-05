@@ -61,7 +61,7 @@ export interface Metadata {
   categories: Categories;
   tags: TagChoice[];
   accounts: Choice[];
-  currency: string;
+  currency: Row['currency'];
   cadence: string;
 }
 
@@ -159,6 +159,16 @@ export interface DataSource {
   get(id: number): Promise<Row>;
 
   /**
+   * Create a group and return its confirmed parent transaction.
+   */
+  group(group: Group): Promise<Row>;
+
+  /**
+   * Remove a group and release its member transactions.
+   */
+  ungroup(id: number): Promise<void>;
+
+  /**
    * Read budget totals and category occurrences for the requested date range.
    */
   summary(range: Range, signal?: AbortSignal): Promise<Summary>;
@@ -252,6 +262,7 @@ export function liveSource(
         start_date: range.start,
         end_date: range.end,
         include_pending: false,
+        include_children: true,
         limit,
         offset,
       });
@@ -263,6 +274,8 @@ export function liveSource(
       return {rows: transactions, nextOffset: hasMore ? offset + limit : undefined};
     },
     get: id => client.transactions.get(id),
+    group: group => client.transactions.group(group),
+    ungroup: id => client.transactions.ungroup(id),
     summary: (range, signal) =>
       forRead(signal).summary.get({
         start_date: range.start,
