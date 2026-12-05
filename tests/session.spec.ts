@@ -322,7 +322,9 @@ test('grouping previews the group and an in-flight undo restores its members imm
     group: {kind: 'group', ids: [first.id, second.id]},
   });
   const preview = projectedRows(session);
-  expect(preview.find(row => row.is_group_parent)).toMatchObject({
+  const pendingGroup = preview.find(row => row.is_group_parent)!;
+  expect(draftChange(pendingGroup, {notes: 'Note'})).toBeUndefined();
+  expect(pendingGroup).toMatchObject({
     id: -first.id,
     amount: '14.6700',
     children: [{id: first.id}, {id: second.id}],
