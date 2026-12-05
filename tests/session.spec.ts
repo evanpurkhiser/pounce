@@ -3,7 +3,7 @@ import {expect, test} from '@playwright/test';
 import {currentMonth, monthRange} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 import {draftChange} from '../src/data/editChanges';
-import {projectedHistory, projectRows} from '../src/data/editQueue';
+import {createEditQueue, projectedHistory, projectRows} from '../src/data/editQueue';
 import {createSession, type Session} from '../src/data/session';
 
 async function loadSession() {
@@ -99,6 +99,65 @@ test('pending edits appear only in the queue projection until confirmed', async 
   gate.resolve();
   await settled(session);
   expect(session.rows.get(row.id)?.notes).toBe('Pending note');
+});
+
+test('replay returns the projected edit and updates rows while a save is pending', async () => {
+  const {source, session, page} = await loadSession();
+  const [row] = page.rows;
+  const resume = Promise.withResolvers<void>();
+  const update = source.update;
+  source.update = async items => {
+    await resume.promise;
+    return update(items);
+  };
+  const edit = {label: 'Changed note', changes: [draftChange(row, {notes: 'Pending'})!]};
+
+  session.edits.save(edit);
+  expect(session.edits.replay('undo')).toEqual(edit);
+  const reversed = session.edits.getState();
+  expect(projectRows(reversed.phase, reversed.queued, [row])[0].notes ?? '').toBe(
+    row.notes ?? '',
+  );
+
+  expect(session.edits.replay('redo')).toEqual(edit);
+  const restored = session.edits.getState();
+  expect(projectRows(restored.phase, restored.queued, [row])[0].notes).toBe('Pending');
+
+  resume.resolve();
+  await settled(session);
+  expect(session.rows.get(row.id)?.notes).toBe('Pending');
+});
+
+test('queued redo tracks the part of an undo that the writer applied', async () => {
+  const gate = Promise.withResolvers<void>();
+  const first = {id: 1, before: {notes: ''}, after: {notes: 'Changed'}};
+  const second = {...first, id: 2};
+  const edit = {label: 'Changed notes', changes: [first, second]};
+  const queue = createEditQueue({
+    async persist(edit, kind) {
+      if (kind === 'undo') {
+        await gate.promise;
+        return {
+          applied: {...edit, changes: [first]},
+          remaining: {...edit, changes: [second]},
+          issues: [],
+        };
+      }
+      return {applied: edit, issues: []};
+    },
+    recover: () => Promise.resolve([]),
+  });
+
+  queue.save(edit);
+  await expect.poll(() => queue.getState().phase.kind).toBe('idle');
+  queue.replay('undo');
+  queue.replay('redo');
+  gate.resolve();
+  await expect.poll(() => queue.getState().phase.kind).toBe('idle');
+
+  const {undo, redo} = projectedHistory(queue.getState());
+  expect(undo.map(({edit}) => edit.changes)).toEqual([[second], [first]]);
+  expect(redo).toEqual([]);
 });
 
 test('an undo conflict reconciles the row with Lunch Money', async () => {
