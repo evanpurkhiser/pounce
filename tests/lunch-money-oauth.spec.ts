@@ -1,4 +1,4 @@
-import {expect, test, type Page} from '@playwright/test';
+import {expect, test, type BrowserContext, type Page} from '@playwright/test';
 
 import {createHash} from 'node:crypto';
 
@@ -8,6 +8,9 @@ import {demoSource} from '../src/data/demo';
 import {clientId, connectionKey, discoveryDocument, issuer} from './lunch-money-fixture';
 
 const accessToken = 'mock-oauth-access-token';
+const refreshToken = 'mock-oauth-refresh-token';
+const rotatedAccessToken = 'rotated-oauth-access-token';
+const rotatedRefreshToken = 'rotated-oauth-refresh-token';
 
 test.skip(!clientId, 'External OAuth test builds must supply the test client ID.');
 
@@ -43,6 +46,46 @@ async function authorize(page: Page) {
   return {callback, home, authorization};
 }
 
+async function mockBudget(
+  browser: Page | BrowserContext,
+  acceptToken: (authorization: string | undefined, path: string) => boolean,
+) {
+  const data: Record<string, unknown> = {
+    '/v2/me': {
+      id: 1,
+      account_id: 2,
+      budget_name: 'Alpha test budget',
+      primary_currency: 'usd',
+    },
+    '/v2/categories': {categories: []},
+    '/v2/tags': {tags: []},
+    '/v2/manual_accounts': {manual_accounts: []},
+    '/v2/plaid_accounts': {plaid_accounts: []},
+    '/v2/budgets/settings': {budget_period_granularity: 'month'},
+    '/v2/summary': await demoSource().summary(monthRange(currentMonth())),
+    '/v2/transactions': {transactions: [], has_more: false},
+  };
+  await browser.route(`${issuer}/v2/**`, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (!acceptToken(route.request().headers().authorization, path)) {
+      return route.fulfill({status: 401, json: {message: 'Invalid access token'}});
+    }
+    return route.fulfill({json: data[path] ?? {}, status: data[path] ? 200 : 404});
+  });
+}
+
+async function seedConnection(page: Page, record: object) {
+  await page.addInitScript(
+    ({key, connection}) => {
+      if (!sessionStorage.getItem('oauth-test-seeded')) {
+        localStorage.setItem(key, JSON.stringify(connection));
+        sessionStorage.setItem('oauth-test-seeded', 'true');
+      }
+    },
+    {key: connectionKey, connection: record},
+  );
+}
+
 test('restores the authorized budget after reload and revokes on disconnect', async ({
   page,
 }) => {
@@ -61,34 +104,23 @@ test('restores the authorized budget after reload and revokes on disconnect', as
       createHash('sha256').update(form.get('code_verifier')!).digest('base64url'),
     ).toBe(authorization.get('code_challenge'));
     return route.fulfill({
-      json: {access_token: accessToken, token_type: 'Bearer', expires_in: 3600},
+      json: {
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
     });
   });
 
-  const data: Record<string, unknown> = {
-    '/v2/me': {
-      id: 1,
-      account_id: 2,
-      budget_name: 'Alpha test budget',
-      primary_currency: 'usd',
-    },
-    '/v2/categories': {categories: []},
-    '/v2/tags': {tags: []},
-    '/v2/manual_accounts': {manual_accounts: []},
-    '/v2/plaid_accounts': {plaid_accounts: []},
-    '/v2/budgets/settings': {budget_period_granularity: 'month'},
-    '/v2/summary': await demoSource().summary(monthRange(currentMonth())),
-    '/v2/transactions': {transactions: [], has_more: false},
-  };
   let identified = false;
-  await page.route(`${issuer}/v2/**`, route => {
-    expect(route.request().headers().authorization).toBe(`Bearer ${accessToken}`);
-    const path = new URL(route.request().url()).pathname;
+  await mockBudget(page, (authorization, path) => {
+    expect(authorization).toBe(`Bearer ${accessToken}`);
     if (path === '/v2/me') {
       identified = true;
     }
     expect(identified).toBe(true);
-    return route.fulfill({json: data[path] ?? {}, status: data[path] ? 200 : 404});
+    return true;
   });
 
   const transactions = page.waitForResponse(response =>
@@ -110,8 +142,8 @@ test('restores the authorized budget after reload and revokes on disconnect', as
   await page.route(`${issuer}/oauth/revoke`, route => {
     const form = new URLSearchParams(route.request().postData() ?? '');
     expect(form.get('client_id')).toBe(clientId);
-    expect(form.get('token')).toBe(accessToken);
-    expect(form.get('token_type_hint')).toBe('access_token');
+    expect(form.get('token')).toBe(refreshToken);
+    expect(form.get('token_type_hint')).toBe('refresh_token');
     return route.fulfill({status: 200, body: ''});
   });
   await page.getByRole('button', {name: 'Connection', exact: true}).click();
@@ -145,6 +177,137 @@ test('clears a saved OAuth connection that expired while Pounce was closed', asy
 
   await page.goto('/');
   await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
+});
+
+test('coordinates a rejected access token across tabs and revokes the rotated grant', async ({
+  page,
+  context,
+}) => {
+  await seedConnection(page, {
+    id: 'shared-connection',
+    accessToken,
+    refreshToken,
+    budgetName: 'Alpha test budget',
+    expiresAt: Date.now() + 3_600_000,
+  });
+  const secondTab = await context.newPage();
+  await context.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
+    route.fulfill({json: discoveryDocument}),
+  );
+  await mockBudget(
+    context,
+    authorization => authorization === `Bearer ${rotatedAccessToken}`,
+  );
+
+  let refreshes = 0;
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  await context.route(`${issuer}/oauth/token`, async route => {
+    refreshes++;
+    const request = route.request();
+    const form = new URLSearchParams(request.postData() ?? '');
+    expect(form.get('grant_type')).toBe('refresh_token');
+    expect(form.get('client_id')).toBe(clientId);
+    expect(form.get('refresh_token')).toBe(refreshToken);
+    expect(request.headers().authorization).toBeUndefined();
+    started.resolve();
+    await finish.promise;
+    await route.fulfill({
+      json: {
+        access_token: rotatedAccessToken,
+        refresh_token: rotatedRefreshToken,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
+    });
+  });
+
+  const tabs = [page, secondTab];
+  const loaded = tabs.map(tab =>
+    tab.waitForResponse(
+      response =>
+        response.url().startsWith(`${issuer}/v2/transactions?`) && response.ok(),
+    ),
+  );
+  await page.goto('/');
+  await started.promise;
+  await secondTab.goto('/');
+  finish.resolve();
+  await Promise.all(loaded);
+
+  for (const tab of tabs) {
+    await expect(
+      tab.getByRole('button', {name: 'Connection', exact: true}),
+    ).toBeVisible();
+    await expect
+      .poll(() =>
+        tab.evaluate(
+          key => JSON.parse(localStorage.getItem(key) ?? 'null'),
+          connectionKey,
+        ),
+      )
+      .toMatchObject({
+        accessToken: rotatedAccessToken,
+        refreshToken: rotatedRefreshToken,
+      });
+  }
+
+  expect(refreshes).toBe(1);
+  await context.route(`${issuer}/oauth/revoke`, route => {
+    const form = new URLSearchParams(route.request().postData() ?? '');
+    expect(form.get('token')).toBe(rotatedRefreshToken);
+    expect(form.get('token_type_hint')).toBe('refresh_token');
+    return route.fulfill({status: 200, body: ''});
+  });
+  await secondTab.getByRole('button', {name: 'Connection', exact: true}).click();
+  const revoked = secondTab.waitForResponse(`${issuer}/oauth/revoke`);
+  await secondTab.getByRole('button', {name: 'Disconnect'}).click();
+  const revocation = await revoked;
+  expect(revocation.ok()).toBe(true);
+  await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+});
+
+for (const failure of ['invalid_grant', 'lost response'] as const) {
+  test(`requires new authorization after a refresh with ${failure}`, async ({page}) => {
+    await seedConnection(page, {
+      id: 'expired-connection',
+      accessToken,
+      refreshToken,
+      budgetName: 'Alpha test budget',
+      expiresAt: Date.now() - 1,
+    });
+    await page.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
+      route.fulfill({json: discoveryDocument}),
+    );
+    let refreshes = 0;
+    await page.route(`${issuer}/oauth/token`, route => {
+      refreshes++;
+      return failure === 'lost response'
+        ? route.abort('connectionreset')
+        : route.fulfill({status: 400, json: {error: failure}});
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+    await expect(
+      page.getByText('The Lunch Money connection ended. Connect again to continue.'),
+    ).toBeVisible();
+    expect(refreshes).toBe(1);
+    expect(
+      await page.evaluate(key => localStorage.getItem(key), connectionKey),
+    ).toBeNull();
+  });
+}
+
+test('requires new authorization after an interrupted rotation', async ({page}) => {
+  await seedConnection(page, {refreshing: true, id: 'interrupted-connection'});
+
+  await page.goto('/');
+  await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+  await expect(
+    page.getByText('The Lunch Money connection ended. Connect again to continue.'),
+  ).toBeVisible();
   expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
 });
 

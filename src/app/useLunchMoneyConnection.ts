@@ -6,64 +6,61 @@ import {liveSource} from '../data/api';
 import {demoSource} from '../data/demo';
 import {
   alphaApi,
-  clearOAuthConnection,
-  revokeOAuth,
+  createOAuthFetch,
+  disconnectOAuth,
+  watchOAuthConnection,
   type OAuthConnection,
+  type OAuthReconnectError,
 } from '../data/lunchMoneyOAuth';
 import {createSession} from '../data/session';
 
-function createConnection(id: number, authorization?: OAuthConnection) {
+function createConnection(
+  id: number,
+  authorization?: OAuthConnection,
+  onReconnect: (error: OAuthReconnectError) => void = () => {},
+) {
   const source = authorization
-    ? liveSource(authorization.accessToken, alphaApi)
+    ? liveSource(alphaApi, createOAuthFetch(authorization, onReconnect))
     : demoSource();
   return {id, authorization, session: createSession(source)};
 }
 
-function forgetOAuthConnection(accessToken: string) {
-  try {
-    clearOAuthConnection(accessToken);
-  } catch {
-    toast.warning('The browser could not clear the saved Lunch Money connection.');
-  }
-}
-
 export function useLunchMoneyConnection(initialOAuth?: OAuthConnection) {
-  const [connection, setConnection] = useState(() => createConnection(0, initialOAuth));
-  const authorization = connection.authorization;
+  const [connection, setConnection] = useState(() =>
+    createConnection(0, initialOAuth, error => {
+      forgetConnection(0);
+      toast.warning(error.message, {
+        id: 'lunch-money-reconnect',
+      });
+    }),
+  );
 
+  const {id, authorization} = connection;
   useEffect(() => {
-    if (!authorization) {
-      return;
+    if (authorization) {
+      return watchOAuthConnection(authorization, () => forgetConnection(id));
     }
+  }, [id, authorization]);
 
-    const timer = window.setTimeout(() => {
-      forgetOAuthConnection(authorization.accessToken);
-      setConnection(previous =>
-        previous.authorization === authorization
-          ? createConnection(previous.id + 1)
-          : previous,
-      );
-      toast.warning('The Lunch Money authorization expired. Connect again to continue.');
-    }, authorization.expiresAt - Date.now());
-    return () => window.clearTimeout(timer);
-  }, [authorization]);
+  function forgetConnection(id: number) {
+    setConnection(previous => (previous.id === id ? createConnection(id + 1) : previous));
+  }
 
   function disconnect() {
     if (!authorization) {
       return;
     }
 
-    forgetOAuthConnection(authorization.accessToken);
-    void revokeOAuth(authorization.accessToken).catch(() => {
+    forgetConnection(id);
+    void disconnectOAuth(authorization).catch(() => {
       toast.warning(
         'Lunch Money could not confirm revocation. You can revoke access in Connected Apps.',
       );
     });
-    setConnection(previous => createConnection(previous.id + 1));
   }
 
   return {
-    id: connection.id,
+    id,
     session: connection.session,
     budgetName: authorization?.budgetName,
     disconnect,

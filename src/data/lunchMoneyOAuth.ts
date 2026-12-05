@@ -13,6 +13,8 @@ const clientId = (
   import.meta.env.VITE_LUNCH_MONEY_ALPHA_CLIENT_ID as string | undefined
 )?.trim();
 const clientAuth = oauth.None();
+const expiryBuffer = 30_000;
+const requestTimeout = 15_000;
 const attemptKey = 'pounce.lunchMoneyOAuthAttempt';
 const connectionKey = clientId
   ? `pounce.lunchMoneyOAuthConnection.${clientId}`
@@ -27,19 +29,30 @@ const budgetIdentity = z.object({
 });
 
 const storedConnection = z.object({
+  id: z.optional(z.string()),
   accessToken: z.string().check(z.minLength(1)),
+  refreshToken: z.optional(z.string().check(z.minLength(1))),
   expiresAt: z.number(),
+  refreshAt: z.optional(z.number()),
   budgetName: z.string().check(z.minLength(1)),
 });
+const interruptedRefresh = z.object({refreshing: z.literal(true), id: z.string()});
+const connectionRecord = z.union([storedConnection, interruptedRefresh]);
 
 /**
  * An authorized budget, its bearer token, and the token's expiry in Unix milliseconds.
  */
-export type OAuthConnection = z.infer<typeof storedConnection>;
+export type OAuthConnection = z.infer<typeof storedConnection> & {temporary?: true};
 
 export class OAuthConfigurationError extends Error {
   constructor() {
     super('This Pounce deployment needs a Lunch Money client ID.');
+  }
+}
+
+export class OAuthReconnectError extends Error {
+  constructor() {
+    super('The Lunch Money connection ended. Connect again to continue.');
   }
 }
 
@@ -51,57 +64,220 @@ function configuredClient() {
   return {client_id: clientId};
 }
 
-function readOAuthConnection(key: string) {
-  const stored = localStorage.getItem(key);
-  if (stored !== null) {
-    return z.safeParse(storedConnection, JSON.parse(stored)).data;
-  }
-}
-
-/**
- * Remembers the authorized budget across reloads on this origin for this client ID.
- */
-export function saveOAuthConnection(connection: OAuthConnection) {
+function configuredConnectionKey() {
   if (!connectionKey) {
     throw new OAuthConfigurationError();
   }
 
-  localStorage.setItem(connectionKey, JSON.stringify(connection));
+  return connectionKey;
 }
 
-/**
- * Restores an unexpired connection at startup and removes expired records.
- */
+function readConnection(key: string) {
+  try {
+    return z.safeParse(connectionRecord, JSON.parse(localStorage.getItem(key) ?? 'null'))
+      .data;
+  } catch {
+    // Treat unavailable storage and malformed records as missing connections.
+  }
+}
+
+function connectionId(connection: OAuthConnection) {
+  return connection.id ?? connection.accessToken;
+}
+
+function withConnectionLock<T>(key: string, operation: () => Promise<T> | T) {
+  return navigator.locks?.request(key, operation) ?? Promise.resolve().then(operation);
+}
+
 export function restoreOAuthConnection() {
   if (!connectionKey) {
     return;
   }
 
-  try {
-    const connection = readOAuthConnection(connectionKey);
-    if (connection && connection.expiresAt > Date.now()) {
+  const key = connectionKey;
+  return withConnectionLock(key, () => {
+    const connection = readConnection(key);
+    if (!connection) {
+      return;
+    }
+
+    if ('refreshing' in connection) {
+      localStorage.removeItem(key);
+      throw new OAuthReconnectError();
+    }
+
+    if (connection.refreshToken || connection.expiresAt > Date.now()) {
       return connection;
     }
 
-    if (connection) {
-      localStorage.removeItem(connectionKey);
+    localStorage.removeItem(key);
+  });
+}
+
+/**
+ * A rotation keeps the connection ID. A disconnect or new authorization retires it.
+ */
+export function watchOAuthConnection(
+  connection: OAuthConnection,
+  onDisconnect: () => void,
+) {
+  if (connection.temporary) {
+    return;
+  }
+
+  const key = configuredConnectionKey();
+  const id = connectionId(connection);
+  function check() {
+    const stored = readConnection(key);
+    const currentId =
+      stored && ('refreshing' in stored ? stored.id : connectionId(stored));
+    if (currentId !== id) {
+      onDisconnect();
     }
-  } catch {
-    // An unavailable or malformed record should never prevent Pounce from opening.
+  }
+
+  function storageChanged(event: StorageEvent) {
+    if (event.key === key || event.key === null) {
+      check();
+    }
+  }
+
+  window.addEventListener('storage', storageChanged);
+  check();
+  return () => window.removeEventListener('storage', storageChanged);
+}
+
+function accessTokenFor(connection: OAuthConnection, rejectedToken?: string) {
+  if (connection.temporary) {
+    if (connection.expiresAt > Date.now() && connection.accessToken !== rejectedToken) {
+      return connection.accessToken;
+    }
+
+    throw new OAuthReconnectError();
+  }
+
+  const key = configuredConnectionKey();
+  return withConnectionLock(key, () => {
+    const stored = readConnection(key);
+    if (!stored) {
+      throw new OAuthReconnectError();
+    }
+
+    if ('refreshing' in stored) {
+      if (stored.id === connectionId(connection)) {
+        localStorage.removeItem(key);
+      }
+      throw new OAuthReconnectError();
+    }
+
+    if (connectionId(stored) !== connectionId(connection)) {
+      throw new OAuthReconnectError();
+    }
+
+    const canRefresh = stored.refreshToken && navigator.locks;
+    const refreshAt = canRefresh
+      ? (stored.refreshAt ?? stored.expiresAt)
+      : stored.expiresAt;
+    if (stored.accessToken !== rejectedToken && refreshAt > Date.now()) {
+      return stored.accessToken;
+    }
+
+    if (!stored.refreshToken || !navigator.locks) {
+      localStorage.removeItem(key);
+      throw new OAuthReconnectError();
+    }
+
+    return refreshConnection(key, stored, stored.refreshToken);
+  });
+}
+
+async function refreshConnection(
+  key: string,
+  connection: OAuthConnection,
+  refreshToken: string,
+) {
+  const client = configuredClient();
+  const server = await discover();
+  // Persist the marker before sending the token. A lost response can leave it consumed.
+  localStorage.setItem(
+    key,
+    JSON.stringify({refreshing: true, id: connectionId(connection)}),
+  );
+  try {
+    const response = await oauth.refreshTokenGrantRequest(
+      server,
+      client,
+      clientAuth,
+      refreshToken,
+      {
+        signal: AbortSignal.timeout(requestTimeout),
+      },
+    );
+    const tokens = await oauth.processRefreshTokenResponse(server, client, response);
+    const refreshed = readTokenSet(tokens);
+    if (!refreshed.refreshToken || refreshed.refreshToken === refreshToken) {
+      throw new OAuthReconnectError();
+    }
+
+    localStorage.setItem(key, JSON.stringify({...connection, ...refreshed}));
+    return refreshed.accessToken;
+  } catch (error) {
+    if (
+      error instanceof oauth.ResponseBodyError &&
+      error.error === 'temporarily_unavailable'
+    ) {
+      localStorage.setItem(key, JSON.stringify(connection));
+      throw error;
+    }
+
+    localStorage.removeItem(key);
+    throw new OAuthReconnectError();
   }
 }
 
 /**
- * Removes the saved connection if it still uses this tab's token.
+ * Authenticate each SDK request and retry a rejected access token once.
  */
-export function clearOAuthConnection(accessToken: string) {
-  if (connectionKey && readOAuthConnection(connectionKey)?.accessToken === accessToken) {
-    localStorage.removeItem(connectionKey);
+export function createOAuthFetch(
+  connection: OAuthConnection,
+  onReconnect: (error: OAuthReconnectError) => void,
+) {
+  async function token(rejectedToken?: string) {
+    try {
+      return await accessTokenFor(connection, rejectedToken);
+    } catch (error) {
+      if (error instanceof OAuthReconnectError) {
+        onReconnect(error);
+      }
+      throw error;
+    }
   }
+
+  return async (request: Request) => {
+    request.signal.throwIfAborted();
+    const accessToken = await token();
+    const response = await sendWithToken(request.clone(), accessToken);
+    if (response.status !== 401) {
+      return response;
+    }
+
+    request.signal.throwIfAborted();
+    await response.body?.cancel();
+    return sendWithToken(request, await token(accessToken));
+  };
+}
+
+function sendWithToken(request: Request, accessToken: string) {
+  const headers = new Headers(request.headers);
+  headers.set('Authorization', `Bearer ${accessToken}`);
+  return fetch(new Request(request, {headers}));
 }
 
 async function discover() {
-  const response = await oauth.discoveryRequest(issuer, {algorithm: 'oauth2'});
+  const response = await oauth.discoveryRequest(issuer, {
+    algorithm: 'oauth2',
+    signal: AbortSignal.timeout(requestTimeout),
+  });
   const server = await oauth.processDiscoveryResponse(issuer, response);
 
   if (
@@ -176,40 +352,98 @@ async function exchange(callback: URL): Promise<OAuthConnection> {
   const client = configuredClient();
   const server = await discover();
   const parameters = oauth.validateAuthResponse(server, client, callback, state);
-  const response = await oauth.authorizationCodeGrantRequest(
-    server,
-    client,
-    clientAuth,
-    parameters,
-    redirectUri(),
-    verifier,
-  );
-  const {access_token: accessToken, expires_in: expiresIn} =
-    await oauth.processAuthorizationCodeResponse(server, client, response);
+  const key = configuredConnectionKey();
+  return withConnectionLock(key, async () => {
+    const response = await oauth.authorizationCodeGrantRequest(
+      server,
+      client,
+      clientAuth,
+      parameters,
+      redirectUri(),
+      verifier,
+      {signal: AbortSignal.timeout(requestTimeout)},
+    );
+    const tokens = readTokenSet(
+      await oauth.processAuthorizationCodeResponse(server, client, response),
+    );
+    const api = new LunchMoneyClient({
+      apiKey: tokens.accessToken,
+      baseUrl: alphaApi,
+      signal: AbortSignal.timeout(requestTimeout),
+    });
+    const {budget_name: budgetName} = z.parse(budgetIdentity, await api.user.getMe());
+    const connection = {...tokens, budgetName, id: crypto.randomUUID()};
+    try {
+      localStorage.setItem(key, JSON.stringify(connection));
+      return connection;
+    } catch (error) {
+      if (connection.refreshToken) {
+        throw error;
+      }
+
+      return {...connection, temporary: true};
+    }
+  });
+}
+
+function readTokenSet({
+  access_token: accessToken,
+  refresh_token: refreshToken,
+  expires_in: expiresIn,
+}: oauth.TokenEndpointResponse) {
   if (!expiresIn) {
     throw new Error('Lunch Money did not return a valid access token lifetime.');
   }
 
-  const expiresAt = Date.now() + expiresIn * 1000;
-  const api = new LunchMoneyClient({apiKey: accessToken, baseUrl: alphaApi});
-  const {budget_name: budgetName} = z.parse(budgetIdentity, await api.user.getMe());
-  return {accessToken, expiresAt, budgetName};
+  const lifetime = expiresIn * 1000;
+  const expiresAt = Date.now() + lifetime;
+  const refreshAt = expiresAt - Math.min(expiryBuffer, lifetime / 10);
+  return {accessToken, refreshToken, expiresAt, refreshAt};
 }
 
 /**
- * Revokes an access token at Lunch Money. The caller handles local cleanup.
+ * Disconnect the current grant, using its latest token if another tab rotated it.
  */
-export async function revokeOAuth(accessToken: string) {
+export function disconnectOAuth(connection: OAuthConnection) {
+  if (connection.temporary) {
+    return revokeOAuth(connection.accessToken, false);
+  }
+
+  const key = configuredConnectionKey();
+  return withConnectionLock(key, async () => {
+    const stored = readConnection(key);
+    if (!stored) {
+      return;
+    }
+
+    if ('refreshing' in stored) {
+      if (stored.id === connectionId(connection)) {
+        localStorage.removeItem(key);
+        throw new OAuthReconnectError();
+      }
+      return;
+    }
+
+    if (connectionId(stored) !== connectionId(connection)) {
+      return;
+    }
+
+    localStorage.removeItem(key);
+    await revokeOAuth(
+      stored.refreshToken ?? stored.accessToken,
+      Boolean(stored.refreshToken),
+    );
+  });
+}
+
+async function revokeOAuth(token: string, hasRefreshToken: boolean) {
   const client = configuredClient();
   const server = await discover();
-  const response = await oauth.revocationRequest(
-    server,
-    client,
-    clientAuth,
-    accessToken,
-    {
-      additionalParameters: {token_type_hint: 'access_token'},
+  const response = await oauth.revocationRequest(server, client, clientAuth, token, {
+    additionalParameters: {
+      token_type_hint: hasRefreshToken ? 'refresh_token' : 'access_token',
     },
-  );
+    signal: AbortSignal.timeout(requestTimeout),
+  });
   await oauth.processRevocationResponse(response);
 }

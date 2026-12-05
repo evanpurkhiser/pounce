@@ -4,13 +4,13 @@ import {toast} from 'sonner';
 import {
   finishOAuth,
   restoreOAuthConnection,
-  saveOAuthConnection,
+  OAuthReconnectError,
 } from '../data/lunchMoneyOAuth';
 
 export async function initializeLunchMoneyConnection(onAuthorizing: () => void) {
   const callback = finishOAuth();
   if (!callback) {
-    return restoreOAuthConnection();
+    return restoreConnection();
   }
 
   onAuthorizing();
@@ -25,14 +25,24 @@ export async function initializeLunchMoneyConnection(onAuthorizing: () => void) 
   });
 
   if (!connected) {
-    return restoreOAuthConnection();
+    return restoreConnection();
   }
 
-  try {
-    saveOAuthConnection(connected);
-  } catch {
+  if (connected.temporary) {
     toast.warning('The browser could not save the Lunch Money connection.');
   }
 
   return connected;
+}
+
+async function restoreConnection() {
+  try {
+    return await restoreOAuthConnection();
+  } catch (error) {
+    toast.warning(
+      error instanceof OAuthReconnectError
+        ? error.message
+        : 'The browser could not restore the Lunch Money connection.',
+    );
+  }
 }
