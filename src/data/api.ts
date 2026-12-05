@@ -67,7 +67,7 @@ export const accountKey = (row: Row) =>
     : row.plaid_account_id
       ? `plaid:${row.plaid_account_id}`
       : 'cash';
-const isSplitOrGrouped = (row: Row) =>
+export const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
   typeof row.split_parent_id === 'number' ||
   row.is_group_parent ||
