@@ -6,6 +6,7 @@ import {
   type Metadata,
   type Row,
 } from './api';
+import {createCategories} from './categories';
 
 export function demoSource(): DataSource {
   const month = currentMonth();
@@ -27,21 +28,20 @@ export function demoSource(): DataSource {
   const metadata: Metadata = {
     currency: 'usd',
     cadence: 'month',
-    categories: [
-      {id: '0', label: 'Uncategorized'},
-      {id: '10', label: 'Food', group: true, members: [1, 2]},
+    categories: createCategories([
       {
-        id: '1',
-        label: 'Dining out',
-        groupLabel: 'Food',
-        aliases: ['Food'],
+        id: 10,
+        name: 'Food',
+        children: [
+          {id: 1, name: 'Dining out'},
+          {id: 2, name: 'Groceries'},
+        ],
       },
-      {id: '2', label: 'Groceries', groupLabel: 'Food', aliases: ['Food']},
-      {id: '3', label: 'Shopping'},
-      {id: '4', label: 'Transportation'},
-      {id: '5', label: 'Subscriptions'},
-      {id: '6', label: 'Fees'},
-    ],
+      {id: 3, name: 'Shopping'},
+      {id: 4, name: 'Transportation'},
+      {id: 5, name: 'Subscriptions'},
+      {id: 6, name: 'Fees'},
+    ]),
     tags: [
       {id: '1', label: 'Travel'},
       {id: '2', label: 'Work'},

@@ -1,4 +1,5 @@
 import {accountKey, inRange, type Metadata, type Range, type Row} from '../data/api';
+import {categoriesFor} from '../data/categories';
 import {rank} from '../ui/search';
 
 import {defaultSort, sortTransactions, type SortDescriptor} from './sorting';
@@ -19,22 +20,13 @@ export function selectTransactions(
   sort: SortDescriptor | null,
   metadata?: Metadata,
 ) {
-  const categories = new Set(filters.category.map(Number));
-  if (categories.size) {
-    const categoryIds = new Set(filters.category);
-    for (const {id, members} of metadata?.categories ?? []) {
-      if (categoryIds.has(id)) {
-        members?.forEach(member => categories.add(member));
-      }
-    }
-  }
-
+  const matchesCategory = categoriesFor(metadata?.categories).matcher(filters.category);
   const tags = new Set(filters.tag.map(Number));
   const accounts = new Set(filters.account);
   const matches = rows.filter(
     row =>
       inRange(row.date, range) &&
-      (!categories.size || categories.has(row.category_id ?? 0)) &&
+      matchesCategory(row.category_id) &&
       (!tags.size || row.tag_ids.some(id => tags.has(id))) &&
       (!accounts.size || accounts.has(accountKey(row))) &&
       (!filters.review || filters.review === row.status),

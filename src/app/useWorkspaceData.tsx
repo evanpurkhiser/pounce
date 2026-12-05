@@ -36,7 +36,7 @@ export function useWorkspaceData(session: Session, range: Range) {
   const choices = useMemo(
     () => ({
       review: reviews,
-      category: metadata?.categories ?? [],
+      category: metadata?.categories.filterChoices ?? [],
       tag:
         metadata?.tags
           .toSorted((a, b) => a.label.localeCompare(b.label))
