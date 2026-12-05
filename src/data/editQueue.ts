@@ -23,6 +23,7 @@ export interface EditResult<Edit> {
   applied?: Edit;
   remaining?: Edit;
   savedCount?: number;
+  interruptedLabel?: string;
   issues: WriteIssue[];
 }
 interface Completion<Edit> {

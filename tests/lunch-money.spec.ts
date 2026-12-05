@@ -648,6 +648,27 @@ test('ungrouping previews its members and can be undone while saving', async ({p
   expect(restoredId).toBeGreaterThan(original.id);
 });
 
+test('a partial merge reports an interruption and keeps confirmed changes undoable', async ({
+  page,
+}) => {
+  const source = demoSource();
+  const {date} = await source.get(2);
+  await source.group({ids: [2, 3], date, payee: 'Shared purchases'});
+  const {finishWrite} = await openWithPausedWrites(page, 0, source);
+  const group = page.getByRole('row').filter({hasText: 'Shared purchases'});
+  const first = page.locator('[data-row-id="1"]');
+  await group.getByRole('checkbox').check();
+  await first.getByRole('checkbox').check();
+  await first.focus();
+  await page.keyboard.press('ControlOrMeta+g');
+
+  await finishWrite(0);
+  await expect(page.getByText('Group update interrupted', {exact: true})).toBeVisible();
+  await expect(group).toHaveCount(0);
+  await expect(page.locator('[data-row-id="2"]')).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Undo', exact: true})).toBeEnabled();
+});
+
 test('undo and redo edit the queue before making another request', async ({page}) => {
   const {requests, note, changeNote, finishWrite} = await openWithPausedWrites(page);
   await changeNote('First note');
