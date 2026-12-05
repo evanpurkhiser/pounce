@@ -433,6 +433,29 @@ async function openWithPausedWrites(page: Page, failAt?: number) {
   };
 }
 
+test('the command palette can clear a note while its first save is pending', async ({
+  page,
+}) => {
+  const {requests, note, changeNote, finishWrite} = await openWithPausedWrites(page);
+  await changeNote('Pending note');
+  await expect.poll(() => requests).toEqual(['Pending note']);
+
+  await page.locator('[data-row-id="1"]').focus();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('option', {name: /Set note/i}).click();
+  const input = page.getByRole('dialog').getByRole('textbox');
+  await expect(input).toHaveValue('Pending note');
+  await input.fill('');
+  await input.press('Enter');
+  await expect(note).toBeEmpty();
+
+  await finishWrite(0);
+  await expect.poll(() => requests).toEqual(['Pending note', '']);
+  await finishWrite(1);
+  await expect(page.getByText('Saving…', {exact: true})).toBeHidden();
+  await expect(note).toBeEmpty();
+});
+
 test('undo and redo edit the queue before making another request', async ({page}) => {
   const {requests, note, changeNote, finishWrite} = await openWithPausedWrites(page);
   await changeNote('First note');

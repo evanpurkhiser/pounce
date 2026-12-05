@@ -1,7 +1,6 @@
 import {useState} from 'react';
 
 import {currentMonth, monthLabel, shiftMonth, type Range} from '../data/api';
-import type {Session} from '../data/session';
 import {RangeEditor} from '../editors/Editors';
 import {TransactionEditor} from '../editors/TransactionEditor';
 import {editTitle, transactionCountLabel} from '../transactions/transactionActions';
@@ -23,7 +22,6 @@ import type {WorkspaceData} from './useWorkspaceData';
 import type {Overlay, WorkspaceEditors, WorkspaceSurfaces} from './useWorkspaceSurfaces';
 
 export function workspaceModal({
-  session,
   data,
   surfaces,
   editors,
@@ -34,7 +32,6 @@ export function workspaceModal({
   live,
   connect,
 }: {
-  session: Session;
   data: WorkspaceData;
   surfaces: WorkspaceSurfaces;
   editors: WorkspaceEditors;
@@ -45,7 +42,7 @@ export function workspaceModal({
   live: boolean;
   connect: (token?: string) => void;
 }) {
-  const {metadata, choices, load, edits, view, payees} = data;
+  const {metadata, choices, load, edits, view, payees, postedRowsById} = data;
   const {filters, search, gridSort, visible} = view;
   const {palette, overlay, grid, open, close} = surfaces;
   const {focusedRow, selectedRows} = grid;
@@ -56,7 +53,7 @@ export function workspaceModal({
   const overlayTargets =
     overlay.kind === 'edit'
       ? overlay.ids.flatMap(id => {
-          const row = session.rows.get(id);
+          const row = postedRowsById.get(id);
           return row ? [row] : [];
         })
       : [];
