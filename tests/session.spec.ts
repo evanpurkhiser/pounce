@@ -32,6 +32,47 @@ test('rejects an older snapshot when it overlaps a newer applied range', async (
   expect(session.rows.get(id)?.notes).toBe('External change');
 });
 
+test('a pending page read reloads after a write and rejects pages from before it', async () => {
+  const {source, session, range, signal, page} = await loadSession();
+  const [row] = page.rows;
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const transactionsPage = source.transactionsPage;
+  const offsets: number[] = [];
+  source.transactionsPage = async (range, offset, signal) => {
+    const {rows} = await transactionsPage(range, offset, signal);
+    offsets.push(offset);
+    if (offset === 0) {
+      return {rows: rows.slice(0, 1), nextOffset: 1};
+    }
+
+    if (offsets.length === 2) {
+      started.resolve();
+      await resume.promise;
+    }
+    return {rows: rows.slice(1)};
+  };
+
+  const earlierPage = await session.loadPage(range, 0, signal);
+  const reading = session.loadPage(range, earlierPage.nextOffset!, signal);
+  await started.promise;
+  session.edits.save({
+    label: 'Changed note',
+    changes: [draftChange(row, {notes: 'Saved during pagination'})!],
+  });
+  await settled(session);
+  resume.resolve();
+
+  const laterPage = await reading;
+  expect(offsets).toEqual([0, 1, 1]);
+  expect(session.applyPages(range, [earlierPage, laterPage])).toBe(false);
+  expect(session.rows.get(row.id)?.notes).toBe('Saved during pagination');
+
+  const refreshed = await session.loadPage(range, 0, signal);
+  expect(session.applyPages(range, [refreshed, laterPage])).toBe(true);
+  expect(session.rows.get(row.id)?.notes).toBe('Saved during pagination');
+});
+
 async function settled({edits}: Session) {
   await expect.poll(() => edits.getState().phase.kind).toBe('idle');
   return edits.getState();
@@ -119,9 +160,11 @@ test('an already-satisfied undo advances history with one read and no write', as
   const history = projectedHistory(await settled(session));
   expect(calls).toEqual(['read']);
   expect(history.undo.map(({edit}) => edit.label)).toEqual(['Changed note']);
-  expect(
-    history.redo.map(entry => (entry.kind === 'save' ? entry.entry : entry).edit.label),
-  ).toEqual(['Set tags']);
+  const redoLabels = history.redo.map(entry => {
+    const change = entry.kind === 'save' ? entry.entry : entry;
+    return change.edit.label;
+  });
+  expect(redoLabels).toEqual(['Set tags']);
 
   session.edits.replay('undo');
   await settled(session);

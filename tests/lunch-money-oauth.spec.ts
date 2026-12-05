@@ -230,18 +230,20 @@ test('coordinates a rejected access token across tabs and revokes the rotated gr
   }
 
   expect(refreshes).toBe(1);
-  await context.route(`${issuer}/oauth/revoke`, route => {
-    const form = new URLSearchParams(route.request().postData() ?? '');
-    expect(form.get('token')).toBe(rotatedRefreshToken);
-    expect(form.get('token_type_hint')).toBe('refresh_token');
-    return route.fulfill({status: 200, body: ''});
+  await test.step('Revoke the rotated grant and disconnect both tabs', async () => {
+    await context.route(`${issuer}/oauth/revoke`, route => {
+      const form = new URLSearchParams(route.request().postData() ?? '');
+      expect(form.get('token')).toBe(rotatedRefreshToken);
+      expect(form.get('token_type_hint')).toBe('refresh_token');
+      return route.fulfill({status: 200, body: ''});
+    });
+    await secondTab.getByRole('button', {name: 'Connection', exact: true}).click();
+    const revoked = secondTab.waitForResponse(`${issuer}/oauth/revoke`);
+    await secondTab.getByRole('button', {name: 'Disconnect'}).click();
+    const revocation = await revoked;
+    expect(revocation.ok()).toBe(true);
+    await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
   });
-  await secondTab.getByRole('button', {name: 'Connection', exact: true}).click();
-  const revoked = secondTab.waitForResponse(`${issuer}/oauth/revoke`);
-  await secondTab.getByRole('button', {name: 'Disconnect'}).click();
-  const revocation = await revoked;
-  expect(revocation.ok()).toBe(true);
-  await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
 });
 
 test('refreshes a saved connection before the first request when its access token expired', async ({
@@ -363,11 +365,9 @@ test('explains the browser requirement when Web Locks are unavailable', async ({
   await page.goto('/');
   await page.getByRole('button', {name: 'Connect Lunch Money'}).click();
   await page.getByRole('button', {name: 'Authorize with Lunch Money'}).click();
-  await expect(
-    page.getByText(
-      'Connecting to Lunch Money requires a secure browser context with Web Locks support.',
-    ),
-  ).toBeVisible();
+  const message =
+    'Connecting to Lunch Money requires a secure browser context with Web Locks support.';
+  await expect(page.getByText(message)).toBeVisible();
 });
 
 test('requires new authorization after an interrupted rotation', async ({page}) => {

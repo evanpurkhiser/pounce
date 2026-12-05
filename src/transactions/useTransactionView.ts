@@ -20,23 +20,23 @@ import {
   type TransactionFilters,
 } from './transactionView';
 
-const filterIds = parseAsNativeArrayOf(
-  createParser({
-    parse: value => (/^\d+$/.test(value) ? value : null),
-    serialize: (value: string) => value,
-  }),
-);
+const filterIdParser = createParser({
+  parse: value => (/^\d+$/.test(value) ? value : null),
+  serialize: (value: string) => value,
+});
+
+const filterIds = parseAsNativeArrayOf(filterIdParser);
+
+const accountIdParser = createParser({
+  parse: value => (/^(?:cash|(?:manual|plaid):\d+)$/.test(value) ? value : null),
+  serialize: (value: string) => value,
+});
 
 const viewParams = {
   review: parseAsStringLiteral(reviewStatuses),
   category: filterIds,
   tag: filterIds,
-  account: parseAsNativeArrayOf(
-    createParser({
-      parse: value => (/^(?:cash|(?:manual|plaid):\d+)$/.test(value) ? value : null),
-      serialize: (value: string) => value,
-    }),
-  ),
+  account: parseAsNativeArrayOf(accountIdParser),
   q: parseAsString.withDefault('').withOptions({history: 'replace'}),
   sort: createParser<SortDescriptor>({
     parse(value) {

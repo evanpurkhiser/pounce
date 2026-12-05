@@ -14,14 +14,14 @@ import type {Row} from '../data/api';
 
 export type Field = 'category' | 'payee' | 'date' | 'note' | 'tags';
 
-type EditAction = {
+interface EditAction {
   field: Field;
   key: LetterKey;
   icon: LucideIcon;
   label: string;
   bulkLabel?: string;
   cellLabel?: string;
-};
+}
 
 export const editActions: Record<Field, EditAction> = {
   category: {field: 'category', key: 'C', icon: Folder, label: 'Change category'},
@@ -75,10 +75,6 @@ export const transactionCountLabel = (count: number) =>
 
 export type InlineEditorField = Extract<Field, 'payee' | 'note'>;
 export type CellEditorField = Exclude<Field, InlineEditorField>;
-
-export function cellEditorTriggerId(field: CellEditorField, id: number) {
-  return `edit-${field}-${id}`;
-}
 
 export function isCellEditorField(value?: string): value is CellEditorField {
   return value === 'category' || value === 'date' || value === 'tags';

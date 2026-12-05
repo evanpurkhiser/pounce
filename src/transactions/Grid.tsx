@@ -2,6 +2,7 @@ import {
   memo,
   useLayoutEffect,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
@@ -21,11 +22,12 @@ import {
   type Header,
   type Row as TableRow,
 } from '@tanstack/react-table';
-import {Check, Repeat2, Split} from 'lucide-react';
+import {Check, Group, Repeat2, Split} from 'lucide-react';
 
 import {money, type Metadata, type Row} from '../data/api';
 import {NoteEditor, PayeeEditor} from '../editors/Editors';
 import {CheckboxIcon} from '../ui/CheckboxIcon';
+import paletteStyles from '../ui/Palette.module.css';
 import ui from '../ui/ui.module.css';
 
 import styles from './Grid.module.css';
@@ -38,24 +40,30 @@ import {
   type SortDescriptor,
 } from './sorting';
 import {
-  cellEditorTriggerId,
   editActions,
+  editTitle,
   isCellEditorField,
   reviewIcons,
+  type CellEditorField,
   type Field,
   type InlineEditorField,
 } from './transactionActions';
 import {TransactionTag} from './TransactionTag';
 import type {GridInteraction} from './useTransactionGrid';
 
-type InlineEditor = {
+interface InlineEditor {
   field: InlineEditorField;
   id: number;
   payees: string[];
   apply: (value: string) => void;
   cancel: () => void;
   leave: (value?: string) => void;
-};
+}
+
+interface CellEditorTarget {
+  id: number;
+  field: CellEditorField;
+}
 
 type GridActions = Pick<GridInteraction, 'toggleRow' | 'toggleAll'> & {
   open: (field: Field, row: Row) => void;
@@ -66,7 +74,8 @@ type GridProps = Omit<GridActions, 'toggleRow' | 'toggleAll'> & {
   rows: Row[];
   interaction: GridInteraction;
   inlineEditor?: InlineEditor;
-  cellEditorHandle: ReturnType<typeof Popover.createHandle>;
+  cellEditor?: CellEditorTarget & {anchor: HTMLElement; content: ReactNode};
+  closeCellEditor: (restoreRowFocus: boolean) => void;
   metadata?: Metadata;
   loading: boolean;
   sort?: SortDescriptor;
@@ -112,9 +121,21 @@ function cellClass(id: string) {
   }
 }
 
-export function Grid({interaction, open, onSort, ...table}: GridProps) {
+function cellEditorTriggerId(field: CellEditorField, id: number) {
+  return `edit-${field}-${id}`;
+}
+
+export function Grid({
+  interaction,
+  open,
+  onSort,
+  cellEditor,
+  closeCellEditor,
+  ...table
+}: GridProps) {
   const {bindings, selected, toggleRow, toggleAll} = interaction;
   const actions = useRef({open, onSort, toggleRow, toggleAll});
+  const [editorTriggers] = useState(() => new WeakMap<Element, CellEditorTarget>());
 
   // Keep event handlers current without invalidating table or row memoization.
   useLayoutEffect(() => {
@@ -122,9 +143,50 @@ export function Grid({interaction, open, onSort, ...table}: GridProps) {
   }, [open, onSort, toggleRow, toggleAll]);
 
   return (
-    <div {...bindings}>
-      <TransactionTable {...table} selected={selected} actions={actions} />
-    </div>
+    <Popover.Root
+      open={Boolean(cellEditor)}
+      triggerId={cellEditor ? cellEditorTriggerId(cellEditor.field, cellEditor.id) : null}
+      onOpenChange={(isOpen, {trigger, reason}) => {
+        if (!isOpen) {
+          closeCellEditor(reason === 'escape-key');
+          return;
+        }
+
+        const target = trigger && editorTriggers.get(trigger);
+        const row = target && table.rows.find(row => row.id === target.id);
+        if (target && row) {
+          open(target.field, row);
+        }
+      }}
+    >
+      <div {...bindings}>
+        <TransactionTable
+          {...table}
+          selected={selected}
+          actions={actions}
+          editorTriggers={editorTriggers}
+        />
+      </div>
+      {cellEditor && (
+        <Popover.Portal>
+          <Popover.Positioner
+            anchor={cellEditor.anchor}
+            align="start"
+            sideOffset={4}
+            className={paletteStyles.cellEditorPositioner}
+          >
+            <Popover.Popup
+              className={paletteStyles.cellEditorPopup}
+              aria-label={editTitle(cellEditor.field, false)}
+              initialFocus={false}
+              finalFocus={false}
+            >
+              {cellEditor.content}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      )}
+    </Popover.Root>
   );
 }
 
@@ -133,11 +195,15 @@ const TransactionTable = memo(function TransactionTable({
   selected,
   actions,
   inlineEditor,
-  cellEditorHandle,
+  editorTriggers,
   metadata,
   loading,
   sort,
-}: Omit<GridProps, 'interaction' | keyof GridActions> & {
+}: Omit<
+  GridProps,
+  'interaction' | 'cellEditor' | 'closeCellEditor' | keyof GridActions
+> & {
+  editorTriggers: WeakMap<Element, CellEditorTarget>;
   selected: GridInteraction['selected'];
   actions: RefObject<GridActions>;
 }) {
@@ -226,7 +292,7 @@ const TransactionTable = memo(function TransactionTable({
             hasSelection={selected.size > 0}
             actions={actions}
             metadata={metadata}
-            cellEditorHandle={cellEditorHandle}
+            editorTriggers={editorTriggers}
             inlineEditor={inlineEditor?.id === row.original.id ? inlineEditor : undefined}
           />
         ))}
@@ -241,6 +307,59 @@ const TransactionTable = memo(function TransactionTable({
     </table>
   );
 });
+
+function TransactionAmount({transaction}: {transaction: Row}) {
+  const amount = Number(transaction.amount);
+  // Lunch Money uses negative amounts for credits.
+  const isCredit = amount < 0;
+
+  return (
+    <span className={styles.amountContent}>
+      <span className={styles.amountIndicators}>
+        {transaction.is_group_parent && (
+          <span role="img" aria-label="Transaction group" title="Transaction group">
+            <Group className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+        {(transaction.is_split_parent ||
+          typeof transaction.split_parent_id === 'number') && (
+          <span role="img" aria-label="Split transaction" title="Split transaction">
+            <Split className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+        {typeof transaction.recurring_id === 'number' && (
+          <span
+            role="img"
+            aria-label="Recurring transaction"
+            title="Recurring transaction"
+          >
+            <Repeat2 className={ui.actionIcon} aria-hidden />
+          </span>
+        )}
+      </span>
+      <span className={isCredit ? styles.creditAmount : undefined}>
+        {isCredit ? '+' : ''}
+        {money(Math.abs(amount), transaction.currency)}
+      </span>
+    </span>
+  );
+}
+
+function TransactionReview({transaction}: {transaction: Row}) {
+  const reviewed = transaction.status === 'reviewed';
+  const Icon = reviewIcons[reviewed ? 'reviewed' : 'unreviewed'];
+  const label = reviewLabel(transaction);
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      data-reviewed={reviewed || undefined}
+    >
+      <Icon className={ui.actionIcon} aria-hidden />
+    </span>
+  );
+}
 
 function TransactionColumnHeader({
   header,
@@ -368,7 +487,7 @@ const TransactionRow = memo(function TransactionRow({
   hasSelection,
   actions,
   metadata,
-  cellEditorHandle,
+  editorTriggers,
   inlineEditor,
 }: {
   row: TableRow<typeof features, Row>;
@@ -376,7 +495,7 @@ const TransactionRow = memo(function TransactionRow({
   hasSelection: boolean;
   actions: RefObject<GridActions>;
   metadata?: Metadata;
-  cellEditorHandle: GridProps['cellEditorHandle'];
+  editorTriggers: WeakMap<Element, CellEditorTarget>;
   inlineEditor?: InlineEditor;
 }) {
   const transaction = row.original;
@@ -391,7 +510,11 @@ const TransactionRow = memo(function TransactionRow({
     if (isCellEditorField(field)) {
       return (
         <Popover.Trigger
-          handle={cellEditorHandle}
+          ref={(element: HTMLElement | null) => {
+            if (element) {
+              editorTriggers.set(element, {id, field});
+            }
+          }}
           id={cellEditorTriggerId(field, id)}
           className={styles.cellAction}
           data-grid-control
@@ -414,6 +537,26 @@ const TransactionRow = memo(function TransactionRow({
       >
         {content}
       </button>
+    );
+  }
+
+  function noteContent() {
+    if (inlineEditor?.field === 'note') {
+      return (
+        <NoteEditor
+          inline
+          value={notes ?? ''}
+          apply={inlineEditor.apply}
+          cancel={inlineEditor.cancel}
+          onLeave={inlineEditor.leave}
+        />
+      );
+    }
+
+    return editable(
+      'note',
+      notes ?? '',
+      notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
     );
   }
 
@@ -443,53 +586,10 @@ const TransactionRow = memo(function TransactionRow({
         ) : (
           editable('payee', payee)
         );
-      case 'amount': {
-        const amount = Number(transaction.amount);
-        // Lunch Money uses negative amounts for credits.
-        const isCredit = amount < 0;
-
-        return (
-          <span className={styles.amountContent}>
-            <span className={styles.amountIndicators}>
-              {(transaction.is_split_parent ||
-                typeof transaction.split_parent_id === 'number') && (
-                <span role="img" aria-label="Split transaction" title="Split transaction">
-                  <Split className={ui.actionIcon} aria-hidden />
-                </span>
-              )}
-              {typeof transaction.recurring_id === 'number' && (
-                <span
-                  role="img"
-                  aria-label="Recurring transaction"
-                  title="Recurring transaction"
-                >
-                  <Repeat2 className={ui.actionIcon} aria-hidden />
-                </span>
-              )}
-            </span>
-            <span className={isCredit ? styles.creditAmount : undefined}>
-              {isCredit ? '+' : ''}
-              {money(Math.abs(amount), transaction.currency)}
-            </span>
-          </span>
-        );
-      }
+      case 'amount':
+        return <TransactionAmount transaction={transaction} />;
       case 'note':
-        return inlineEditor?.field === 'note' ? (
-          <NoteEditor
-            inline
-            value={notes ?? ''}
-            apply={inlineEditor.apply}
-            cancel={inlineEditor.cancel}
-            onLeave={inlineEditor.leave}
-          />
-        ) : (
-          editable(
-            'note',
-            notes ?? '',
-            notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
-          )
-        );
+        return noteContent();
       case 'tags':
         return editable(
           'tags',
@@ -499,21 +599,8 @@ const TransactionRow = memo(function TransactionRow({
             ))}
           </span>,
         );
-      case 'review': {
-        const reviewed = transaction.status === 'reviewed';
-        const Icon = reviewIcons[reviewed ? 'reviewed' : 'unreviewed'];
-        const label = reviewLabel(transaction);
-        return (
-          <span
-            role="img"
-            aria-label={label}
-            title={label}
-            data-reviewed={reviewed || undefined}
-          >
-            <Icon className={ui.actionIcon} aria-hidden />
-          </span>
-        );
-      }
+      case 'review':
+        return <TransactionReview transaction={transaction} />;
     }
   }
 
