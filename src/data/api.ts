@@ -54,7 +54,7 @@ export interface Metadata {
   categories: Choice[];
   tags: TagChoice[];
   accounts: Choice[];
-  currency: string;
+  currency: Row['currency'];
   cadence: string;
 }
 export type Summary = Schema['summaryResponseObject'];
@@ -129,6 +129,8 @@ export interface DataSource {
     signal?: AbortSignal,
   ): Promise<TransactionPage>;
   get(id: number): Promise<Row>;
+  group(group: Group): Promise<Row>;
+  ungroup(id: number): Promise<void>;
   summary(range: Range, signal?: AbortSignal): Promise<Summary>;
   update(items: Array<Update & {addTags?: number[]}>): Promise<Row[]>;
 }
@@ -228,6 +230,7 @@ export function liveSource(apiKey: string): DataSource {
         start_date: range.start,
         end_date: range.end,
         include_pending: false,
+        include_children: true,
         limit,
         offset,
       });
@@ -239,6 +242,8 @@ export function liveSource(apiKey: string): DataSource {
       return {rows: transactions, nextOffset: hasMore ? offset + limit : undefined};
     },
     get: id => client.transactions.get(id),
+    group: group => client.transactions.group(group),
+    ungroup: id => client.transactions.ungroup(id),
     summary: (range, signal) =>
       forRead(signal).summary.get({
         start_date: range.start,
