@@ -25,7 +25,6 @@ import {
 import {Check, Group, Repeat2, Split} from 'lucide-react';
 
 import {money, type Metadata, type Row} from '../data/api';
-import {NoteEditor, PayeeEditor} from '../editors/Editors';
 import {CheckboxIcon} from '../ui/CheckboxIcon';
 import paletteStyles from '../ui/Palette.module.css';
 import ui from '../ui/ui.module.css';
@@ -52,12 +51,10 @@ import {TransactionTag} from './TransactionTag';
 import type {GridInteraction} from './useTransactionGrid';
 
 interface InlineEditor {
+  kind: 'inline';
   field: InlineEditorField;
   id: number;
-  payees: string[];
-  apply: (value: string) => void;
-  cancel: () => void;
-  leave: (value?: string) => void;
+  content: ReactNode;
 }
 
 interface CellEditorTarget {
@@ -73,9 +70,14 @@ type GridActions = Pick<GridInteraction, 'toggleRow' | 'toggleAll'> & {
 type GridProps = Omit<GridActions, 'toggleRow' | 'toggleAll'> & {
   rows: Row[];
   interaction: GridInteraction;
-  inlineEditor?: InlineEditor;
-  cellEditor?: CellEditorTarget & {anchor: HTMLElement; content: ReactNode};
-  closeCellEditor: (restoreRowFocus: boolean) => void;
+  editor?:
+    | InlineEditor
+    | (CellEditorTarget & {
+        kind: 'cell';
+        anchor: HTMLElement;
+        content: ReactNode;
+      });
+  closeEditor: (restoreRowFocus: boolean) => void;
   metadata?: Metadata;
   loading: boolean;
   sort?: SortDescriptor;
@@ -116,7 +118,7 @@ function cellClass(id: string) {
   if (id === 'review') {
     return styles.reviewCell;
   }
-  if (isCellEditorField(id) || id === 'payee' || id === 'note') {
+  if (Object.hasOwn(editActions, id)) {
     return styles.editCell;
   }
 }
@@ -129,10 +131,12 @@ export function Grid({
   interaction,
   open,
   onSort,
-  cellEditor,
-  closeCellEditor,
+  editor,
+  closeEditor,
   ...table
 }: GridProps) {
+  const cellEditor = editor?.kind === 'cell' ? editor : undefined;
+  const inlineEditor = editor?.kind === 'inline' ? editor : undefined;
   const {bindings, selected, toggleRow, toggleAll} = interaction;
   const actions = useRef({open, onSort, toggleRow, toggleAll});
   const [editorTriggers] = useState(() => new WeakMap<Element, CellEditorTarget>());
@@ -148,7 +152,9 @@ export function Grid({
       triggerId={cellEditor ? cellEditorTriggerId(cellEditor.field, cellEditor.id) : null}
       onOpenChange={(isOpen, {trigger, reason}) => {
         if (!isOpen) {
-          closeCellEditor(reason === 'escape-key');
+          if (cellEditor) {
+            closeEditor(reason === 'escape-key');
+          }
           return;
         }
 
@@ -163,6 +169,7 @@ export function Grid({
         <TransactionTable
           {...table}
           selected={selected}
+          inlineEditor={inlineEditor}
           actions={actions}
           editorTriggers={editorTriggers}
         />
@@ -199,11 +206,9 @@ const TransactionTable = memo(function TransactionTable({
   metadata,
   loading,
   sort,
-}: Omit<
-  GridProps,
-  'interaction' | 'cellEditor' | 'closeCellEditor' | keyof GridActions
-> & {
+}: Omit<GridProps, 'interaction' | 'editor' | 'closeEditor' | keyof GridActions> & {
   editorTriggers: WeakMap<Element, CellEditorTarget>;
+  inlineEditor?: InlineEditor;
   selected: GridInteraction['selected'];
   actions: RefObject<GridActions>;
 }) {
@@ -540,27 +545,11 @@ const TransactionRow = memo(function TransactionRow({
     );
   }
 
-  function noteContent() {
-    if (inlineEditor?.field === 'note') {
-      return (
-        <NoteEditor
-          inline
-          value={notes ?? ''}
-          apply={inlineEditor.apply}
-          cancel={inlineEditor.cancel}
-          onLeave={inlineEditor.leave}
-        />
-      );
+  function cellContent(column: string) {
+    if (inlineEditor?.field === column) {
+      return inlineEditor.content;
     }
 
-    return editable(
-      'note',
-      notes ?? '',
-      notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
-    );
-  }
-
-  function cellContent(column: string) {
     switch (column) {
       case 'selection':
         return (
@@ -575,21 +564,15 @@ const TransactionRow = memo(function TransactionRow({
       case 'category':
         return editable('category', categoryName(transaction, metadata));
       case 'payee':
-        return inlineEditor?.field === 'payee' ? (
-          <PayeeEditor
-            value={payee}
-            payees={inlineEditor.payees}
-            apply={inlineEditor.apply}
-            cancel={inlineEditor.cancel}
-            onLeave={inlineEditor.leave}
-          />
-        ) : (
-          editable('payee', payee)
-        );
+        return editable('payee', payee);
       case 'amount':
         return <TransactionAmount transaction={transaction} />;
       case 'note':
-        return noteContent();
+        return editable(
+          'note',
+          notes ?? '',
+          notes ? `Note for ${payee}: ${notes}` : `Add note for ${payee}`,
+        );
       case 'tags':
         return editable(
           'tags',

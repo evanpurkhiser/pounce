@@ -40,20 +40,6 @@ type WorkspaceSurface =
   | {kind: 'inline'; id: number; field: InlineEditorField}
   | {kind: 'cell'; id: number; field: CellEditorField; anchor: HTMLElement};
 
-function workspaceRowEditors(surface: WorkspaceSurface | undefined, rows: Row[]) {
-  if (!surface || surface.kind === 'palette') {
-    return {};
-  }
-
-  const editorRow = rows.find(row => row.id === surface.id);
-  return {
-    rowEditor: surface,
-    editorRow,
-    inlineEditor: editorRow && surface.kind === 'inline' ? surface : undefined,
-    cellEditor: editorRow && surface.kind === 'cell' ? surface : undefined,
-  };
-}
-
 export function useWorkspaceSurfaces(data: WorkspaceData) {
   const {
     metadata,
@@ -64,10 +50,8 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
   const pendingFocus = useRef<() => HTMLElement | null>(undefined);
   const palette = surface?.kind === 'palette' ? surface : undefined;
   const overlay = palette?.overlay;
-  const {rowEditor, editorRow, inlineEditor, cellEditor} = workspaceRowEditors(
-    surface,
-    visible,
-  );
+  const rowEditor = surface?.kind === 'palette' ? undefined : surface;
+  const editorRow = rowEditor && visible.find(row => row.id === rowEditor.id);
   const suspended = Boolean(palette) || Boolean(editorRow);
   const grid = useTransactionGrid(visible, suspended, commandButton, metadata);
 
@@ -120,8 +104,7 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     palette,
     overlay,
     editorRow,
-    inlineEditor,
-    cellEditor,
+    rowEditor,
     suspended,
     grid,
     commandButton,
@@ -134,17 +117,8 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
 
 export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurfaces) {
   const {edits, view} = data;
-  const {
-    overlay,
-    palette,
-    grid,
-    cellEditor,
-    inlineEditor,
-    editorRow,
-    setSurface,
-    open,
-    close,
-  } = surfaces;
+  const {overlay, palette, grid, rowEditor, editorRow, setSurface, open, close} =
+    surfaces;
   function clearFilters() {
     view.clearFilters();
     if (overlay) {
@@ -186,15 +160,24 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     open({kind: 'edit', field, ids: rows.map(row => row.id)});
   }
 
-  function closeCellEditor(restoreRowFocus: boolean) {
-    if (!cellEditor) {
+  function closeRowEditor(restoreFocus = true) {
+    if (!rowEditor) {
       return;
     }
 
-    setSurface(current => (current === cellEditor ? undefined : current));
-    if (restoreRowFocus) {
-      grid.restoreRowFocus(cellEditor.id);
+    setSurface(current => (current === rowEditor ? undefined : current));
+    if (restoreFocus) {
+      grid.restoreRowFocus(rowEditor.id);
     }
+  }
+
+  function saveRowEditor(label: string, patch: RowPatch, restoreFocus = true) {
+    if (!editorRow) {
+      return;
+    }
+
+    closeRowEditor(restoreFocus);
+    changeRows(label, [editorRow], patch);
   }
 
   function review(status: ReviewStatus, rows: Row[]) {
@@ -210,26 +193,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     );
   }
 
-  function finishInline(value?: string, restore = true) {
-    if (!inlineEditor) {
-      return;
-    }
-    const {id, field} = inlineEditor;
-    setSurface(current => (current === inlineEditor ? undefined : current));
-    const row = editorRow;
-    if (value !== undefined && row) {
-      if (field === 'payee') {
-        changeRows('Changed payee', [row], {payee: value});
-      } else {
-        changeRows('Changed note', [row], {notes: value});
-      }
-    }
-    if (restore) {
-      grid.restoreRowFocus(id);
-    }
-  }
-
-  return {clearFilters, changeRows, showEditor, closeCellEditor, review, finishInline};
+  return {clearFilters, changeRows, showEditor, closeRowEditor, saveRowEditor, review};
 }
 
 export type WorkspaceSurfaces = ReturnType<typeof useWorkspaceSurfaces>;

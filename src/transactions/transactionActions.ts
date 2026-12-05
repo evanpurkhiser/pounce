@@ -17,17 +17,25 @@ export type Field = 'category' | 'payee' | 'date' | 'note' | 'tags';
 interface EditAction {
   field: Field;
   key: LetterKey;
+  placement: 'cell' | 'inline';
   icon: LucideIcon;
   label: string;
   bulkLabel?: string;
   cellLabel?: string;
 }
 
-export const editActions: Record<Field, EditAction> = {
-  category: {field: 'category', key: 'C', icon: Folder, label: 'Change category'},
+const fieldActions = {
+  category: {
+    field: 'category',
+    key: 'C',
+    placement: 'cell',
+    icon: Folder,
+    label: 'Change category',
+  },
   payee: {
     field: 'payee',
     key: 'P',
+    placement: 'inline',
     icon: UserRound,
     label: 'Edit payee',
     bulkLabel: 'Set payee',
@@ -35,6 +43,7 @@ export const editActions: Record<Field, EditAction> = {
   date: {
     field: 'date',
     key: 'D',
+    placement: 'cell',
     icon: CalendarDays,
     label: 'Set transaction date',
     cellLabel: 'Change date',
@@ -42,12 +51,15 @@ export const editActions: Record<Field, EditAction> = {
   note: {
     field: 'note',
     key: 'N',
+    placement: 'inline',
     icon: NotebookPen,
     label: 'Set note',
     bulkLabel: 'Replace notes',
   },
-  tags: {field: 'tags', key: 'T', icon: Tags, label: 'Set tags'},
-};
+  tags: {field: 'tags', key: 'T', placement: 'cell', icon: Tags, label: 'Set tags'},
+} satisfies Record<Field, EditAction>;
+
+export const editActions: Record<Field, EditAction> = fieldActions;
 
 export function editTitle(field: Field, multiple: boolean) {
   const {label, bulkLabel} = editActions[field];
@@ -73,9 +85,12 @@ export function reviewStatusFor(rows: Row[]): ReviewStatus {
 export const transactionCountLabel = (count: number) =>
   count + (count === 1 ? ' transaction' : ' transactions');
 
-export type InlineEditorField = Extract<Field, 'payee' | 'note'>;
+export type InlineEditorField = Extract<
+  (typeof fieldActions)[Field],
+  {placement: 'inline'}
+>['field'];
 export type CellEditorField = Exclude<Field, InlineEditorField>;
 
-export function isCellEditorField(value?: string): value is CellEditorField {
-  return value === 'category' || value === 'date' || value === 'tags';
+export function isCellEditorField(field: Field): field is CellEditorField {
+  return editActions[field].placement === 'cell';
 }
