@@ -3,7 +3,7 @@ import {expect, test} from '@playwright/test';
 import {currentMonth, monthRange} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 import {draftChange} from '../src/data/editChanges';
-import {createEditQueue, projectedHistory, projectRows} from '../src/data/editQueue';
+import {createEditQueue, projectedHistory} from '../src/data/editQueue';
 import {createSession, type Session} from '../src/data/session';
 
 async function loadSession() {
@@ -92,9 +92,8 @@ test('pending edits appear only in the queue projection until confirmed', async 
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Pending note'})!],
   });
-  const {phase, queued} = session.edits.getState();
   expect(session.rows.get(row.id)?.notes).toBe(row.notes);
-  expect(projectRows(phase, queued, [row])[0].notes).toBe('Pending note');
+  expect(session.edits.project([row])[0].notes).toBe('Pending note');
 
   gate.resolve();
   await settled(session);
@@ -114,14 +113,10 @@ test('replay returns the projected edit and updates rows while a save is pending
 
   session.edits.save(edit);
   expect(session.edits.replay('undo')).toEqual(edit);
-  const reversed = session.edits.getState();
-  expect(projectRows(reversed.phase, reversed.queued, [row])[0].notes ?? '').toBe(
-    row.notes ?? '',
-  );
+  expect(session.edits.project([row])[0].notes ?? '').toBe(row.notes ?? '');
 
   expect(session.edits.replay('redo')).toEqual(edit);
-  const restored = session.edits.getState();
-  expect(projectRows(restored.phase, restored.queued, [row])[0].notes).toBe('Pending');
+  expect(session.edits.project([row])[0].notes).toBe('Pending');
 
   resume.resolve();
   await settled(session);
@@ -133,7 +128,7 @@ test('queued redo tracks the part of an undo that the writer applied', async () 
   const first = {id: 1, before: {notes: ''}, after: {notes: 'Changed'}};
   const second = {...first, id: 2};
   const edit = {label: 'Changed notes', changes: [first, second]};
-  const queue = createEditQueue({
+  const queue = createEditQueue<typeof edit>({
     async persist(edit, kind) {
       if (kind === 'undo') {
         await gate.promise;

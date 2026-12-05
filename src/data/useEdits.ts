@@ -4,7 +4,7 @@ import {toast} from 'sonner';
 
 import type {Row} from './api';
 import {message} from './editChanges';
-import {projectedHistory, projectRows, type EditIssue} from './editQueue';
+import {projectedHistory, type EditIssue} from './editQueue';
 import type {Session} from './session';
 
 function issueMessage(issue: EditIssue): string {
@@ -36,12 +36,9 @@ function issueMessage(issue: EditIssue): string {
 
 export function useEdits({edits}: Session, rows: Row[]) {
   const state = useSyncExternalStore(edits.subscribe, edits.getState);
-  const {phase, queued, issues} = state;
+  const {phase, issues} = state;
   const history = useMemo(() => projectedHistory(state), [state]);
-  const visibleRows = useMemo(
-    () => projectRows(phase, queued, rows),
-    [phase, queued, rows],
-  );
+  const visibleRows = useMemo(() => edits.project(rows, state), [edits, rows, state]);
 
   useEffect(() => {
     let previous = edits.getState().completion;
