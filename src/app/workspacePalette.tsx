@@ -7,6 +7,7 @@ import {editTitle, transactionCountLabel} from '../transactions/transactionActio
 import {
   facetLabels,
   filterCommands,
+  groupCommands,
   sortCommands,
   tableCommand,
   transactionCommands,
@@ -46,7 +47,7 @@ export function workspaceModal({
   const {filters, search, gridSort, visible} = view;
   const {palette, overlay, grid, open, close} = surfaces;
   const {focusedRow, selectedRows} = grid;
-  const {clearFilters, changeRows, showEditor, review} = editors;
+  const {clearFilters, changeRows, saveGroup, showEditor, review} = editors;
   if (!overlay) {
     return;
   }
@@ -105,11 +106,14 @@ export function workspaceModal({
 
   const actionRows = commandTargets();
   const commandItems = !load.isPending
-    ? transactionCommands(
-        actionRows,
-        field => showEditor(field, actionRows),
-        status => review(status, actionRows),
-      )
+    ? [
+        ...transactionCommands(
+          actionRows,
+          field => showEditor(field, actionRows),
+          status => review(status, actionRows),
+        ),
+        ...groupCommands(actionRows, saveGroup),
+      ]
     : [];
 
   function chooseFacet(facet: MultiValueFacet, id: string) {

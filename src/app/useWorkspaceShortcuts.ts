@@ -6,6 +6,7 @@ import {
   reviewShortcut,
   reviewStatusFor,
 } from '../transactions/transactionActions';
+import {groupCommands} from '../transactions/transactionCommands';
 import {shortcuts} from '../ui/shortcuts';
 
 import type {WorkspaceData} from './useWorkspaceData';
@@ -33,11 +34,12 @@ export function useWorkspaceShortcuts({
   } = data;
   const {grid, suspended, open} = surfaces;
   const {keyboardTargets} = grid;
-  const {clearFilters, review, showEditor} = editors;
+  const {clearFilters, review, saveGroup, showEditor} = editors;
   const gridKeys = !suspended && grid.hasFocus;
   const canNavigateRows = !suspended && visible.length > 0;
   const enterGridKeys = canNavigateRows && !grid.hasFocus;
   const readyForEdit = !load.isPending;
+  const grouping = readyForEdit ? groupCommands(grid.selectedRows, saveGroup) : [];
   useHotkeys([
     {
       hotkey: shortcuts.commands,
@@ -168,6 +170,11 @@ export function useWorkspaceShortcuts({
       },
       options: {enabled: !suspended && readyForEdit},
     },
+    ...grouping.map(({shortcut, invoke}) => ({
+      hotkey: shortcut,
+      callback: invoke,
+      options: {enabled: gridKeys, target: grid.bindings.ref, ignoreInputs: true},
+    })),
     ...Object.values(editActions).map(({field, key}) => ({
       hotkey: key,
       callback: () => showEditor(field, keyboardTargets()),

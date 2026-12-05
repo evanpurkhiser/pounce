@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState} from 'react';
 
 import type {Row} from '../data/api';
 import {draftChange} from '../data/editChanges';
+import type {GroupEdit} from '../data/transactionGroups';
 import type {RowPatch} from '../editors/TransactionEditor';
 import {
   isCellEditorField,
@@ -229,7 +230,22 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     }
   }
 
-  return {clearFilters, changeRows, showEditor, closeCellEditor, review, finishInline};
+  function saveGroup(edit: GroupEdit) {
+    if (overlay) {
+      close();
+    }
+    edits.save(edit);
+  }
+
+  return {
+    clearFilters,
+    changeRows,
+    saveGroup,
+    showEditor,
+    closeCellEditor,
+    review,
+    finishInline,
+  };
 }
 
 export type WorkspaceSurfaces = ReturnType<typeof useWorkspaceSurfaces>;

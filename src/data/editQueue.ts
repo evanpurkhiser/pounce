@@ -6,11 +6,14 @@ import {
   type EditKind,
   type WriteIssue,
 } from './editChanges';
+import type {GroupEdit} from './transactionGroups';
+
+export type QueuedEdit = Edit | GroupEdit;
 
 interface Entry {
   kind: 'edit';
   id: symbol;
-  edit: Edit;
+  edit: QueuedEdit;
 }
 interface Save {
   kind: 'save';
@@ -24,8 +27,8 @@ interface History {
 }
 type Phase = {kind: 'idle'} | {kind: 'writing'; job: Job} | {kind: 'recovering'};
 export interface EditResult {
-  applied?: Edit;
-  remaining?: Edit;
+  applied?: QueuedEdit;
+  remaining?: QueuedEdit;
   savedCount?: number;
   issues: WriteIssue[];
 }
@@ -56,8 +59,8 @@ type Event =
   | {type: 'clearIssues'};
 
 interface Adapter {
-  persist(edit: Edit, kind: EditKind): Promise<EditResult>;
-  recover(edit: Edit): Promise<WriteIssue[]>;
+  persist(edit: QueuedEdit, kind: EditKind): Promise<EditResult>;
+  recover(edit: QueuedEdit): Promise<WriteIssue[]>;
 }
 
 const idle: Phase = {kind: 'idle'};
@@ -119,8 +122,8 @@ export function projectRows(phase: Phase, queued: Job[], rows: Row[]) {
   }
 
   const updates = Map.groupBy(
-    jobs.flatMap(({kind, entry}) =>
-      entry.edit.changes.map(change => editUpdate(change, kind)),
+    jobs.flatMap(({kind, entry: {edit}}) =>
+      'changes' in edit ? edit.changes.map(change => editUpdate(change, kind)) : [],
     ),
     ({id}) => id,
   );
@@ -301,8 +304,8 @@ export function createEditQueue(adapter: Adapter) {
         listeners.delete(listener);
       };
     },
-    save(edit: Edit) {
-      if (edit.changes.length) {
+    save(edit: QueuedEdit) {
+      if ('group' in edit || edit.changes.length) {
         dispatch({type: 'save', entry: {kind: 'edit', id: Symbol(), edit}});
         void drain();
       }
