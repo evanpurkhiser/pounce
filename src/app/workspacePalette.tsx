@@ -10,6 +10,7 @@ import {
 } from '../data/api';
 import {RangeEditor} from '../editors/Editors';
 import {TransactionEditor} from '../editors/TransactionEditor';
+import {groupCommands} from '../transactions/groupCommands';
 import {editTitle, transactionCountLabel} from '../transactions/transactionActions';
 import {
   facetLabels,
@@ -53,7 +54,7 @@ export function workspaceModal({
   const {filters, search, gridSort, visible} = view;
   const {palette, overlay, grid, open, close} = surfaces;
   const {focusedRow, selectedRows} = grid;
-  const {clearFilters, changeRows, showEditor, review} = editors;
+  const {clearFilters, changeRows, saveGroup, showEditor, review, undo} = editors;
   if (!overlay) {
     return;
   }
@@ -85,7 +86,7 @@ export function workspaceModal({
       ? [
           tableCommand('undo', () => {
             close();
-            edits.replay('undo');
+            undo();
           }),
         ]
       : []),
@@ -113,11 +114,14 @@ export function workspaceModal({
   const actionRows = commandTargets();
   const editableRows = actionRows.filter(canEditRow);
   const commandItems = !load.isPending
-    ? transactionCommands(
-        editableRows,
-        field => showEditor(field, editableRows),
-        status => review(status, editableRows),
-      )
+    ? [
+        ...transactionCommands(
+          editableRows,
+          field => showEditor(field, editableRows),
+          status => review(status, editableRows),
+        ),
+        ...groupCommands(actionRows, saveGroup),
+      ]
     : [];
 
   function chooseFacet(facet: MultiValueFacet, id: string) {

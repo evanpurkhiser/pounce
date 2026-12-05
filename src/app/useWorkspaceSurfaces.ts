@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState} from 'react';
 
 import {canEditRow, transactionRef, type Row, type TransactionRef} from '../data/api';
 import {draftChange} from '../data/editChanges';
+import type {GroupEdit} from '../data/groupMembership';
 import type {RowPatch} from '../editors/TransactionEditor';
 import {
   isCellEditorField,
@@ -160,6 +161,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     inlineEditor,
     editorRow,
     setSurface,
+    dismiss,
     open,
     close,
   } = surfaces;
@@ -250,7 +252,41 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     }
   }
 
-  return {clearFilters, changeRows, showEditor, closeCellEditor, review, finishInline};
+  function saveGroup(edit: GroupEdit) {
+    const {group} = edit;
+    const grouping = group.kind === 'group';
+    if (overlay) {
+      dismiss(!grouping);
+    }
+
+    if (grouping && group.output) {
+      grid.focusWhenVisible(group.output.ref);
+    }
+    edits.save({
+      ...edit,
+      selection: grouping
+        ? grid.selectedRows.map(row => String(transactionRef(row)))
+        : undefined,
+    });
+  }
+
+  function undo() {
+    const edit = edits.replay('undo');
+    if (edit && 'selection' in edit && edit.selection) {
+      grid.restoreSelection(edit.selection);
+    }
+  }
+
+  return {
+    clearFilters,
+    changeRows,
+    saveGroup,
+    undo,
+    showEditor,
+    closeCellEditor,
+    review,
+    finishInline,
+  };
 }
 
 export type WorkspaceSurfaces = ReturnType<typeof useWorkspaceSurfaces>;

@@ -647,13 +647,24 @@ test('bulk date change moves across months and can be undone from another month'
   });
 });
 
-for (const {platform, userAgent, modifier, command, redo, clear, toggle, reset} of [
+for (const {
+  platform,
+  userAgent,
+  modifier,
+  command,
+  redo,
+  group,
+  clear,
+  toggle,
+  reset,
+} of [
   {
     platform: 'MacIntel',
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
     modifier: 'Meta',
     command: '⌘ K',
     redo: '⇧ ⌘ Z',
+    group: '⌘ G',
     clear: '⌃ F',
     toggle: '⌘ Enter',
     reset: '⌥ Enter',
@@ -664,6 +675,7 @@ for (const {platform, userAgent, modifier, command, redo, clear, toggle, reset} 
     modifier: 'Control',
     command: 'Ctrl+K',
     redo: 'Ctrl+Shift+Z',
+    group: 'Ctrl+G',
     clear: 'Ctrl+F',
     toggle: 'Ctrl+Enter',
     reset: 'Alt+Enter',
@@ -692,6 +704,7 @@ for (const {platform, userAgent, modifier, command, redo, clear, toggle, reset} 
       for (const [action, label] of [
         ['Open command palette', command],
         ['Redo', redo],
+        ['Group transactions', group],
         ['Clear filters', clear],
         ['Toggle highlighted filter value', toggle],
         ['Reset highlighted tag change', reset],
@@ -1730,4 +1743,85 @@ test('budget category groups expand and collapse independently', async ({page}) 
     'background-image',
     /repeating-linear-gradient/,
   );
+});
+
+async function invokeTransactionCommand(page: Page, label: string) {
+  await page.getByRole('button', {name: 'Commands'}).click();
+  await dialog(page).getByRole('combobox').fill(label);
+  await dialog(page)
+    .getByRole('option')
+    .filter({has: page.getByText(label, {exact: true})})
+    .click();
+}
+
+test('groups selected transactions from the palette and restores them with undo', async ({
+  page,
+}) => {
+  await ready(page);
+  await row(page, 1).getByRole('checkbox').check();
+  await row(page, 2).getByRole('checkbox').check();
+  await invokeTransactionCommand(page, 'Group transactions');
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(row(page, 2)).toHaveCount(0);
+  await expect(page.getByRole('grid').getByText('$14.67', {exact: true})).toBeVisible();
+
+  const group = page.locator('[data-row-id]').filter({
+    has: page.getByText('$14.67', {exact: true}),
+  });
+  await expect(group).toBeFocused();
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(row(page, 1).getByRole('checkbox')).toBeChecked();
+  await expect(row(page, 2).getByRole('checkbox')).toBeChecked();
+
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(row(page, 2)).toHaveCount(0);
+  await expect(page.getByRole('grid').getByText('$14.67', {exact: true})).toBeVisible();
+});
+
+test('grouping restores focus when the result falls outside the active filter', async ({
+  page,
+}) => {
+  await page.goto('/?tag=1');
+  await row(page, 1).getByRole('checkbox').check();
+  await row(page, 3).getByRole('checkbox').check();
+  await row(page, 1).focus();
+
+  await invokeTransactionCommand(page, 'Group transactions');
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(page.getByText('Grouped transactions', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: /^Commands/})).toBeFocused();
+});
+
+test('the group shortcut handles eligible selections with grid focus', async ({page}) => {
+  await ready(page);
+  const browserFindAvailable = () =>
+    page.evaluate(() => {
+      const mac = navigator.platform.startsWith('Mac');
+      return document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'g',
+          code: 'KeyG',
+          metaKey: mac,
+          ctrlKey: !mac,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+  await row(page, 1).getByRole('checkbox').check();
+  await row(page, 1).focus();
+  expect(await browserFindAvailable()).toBe(true);
+
+  await row(page, 2).getByRole('checkbox').check();
+  await page.getByRole('button', {name: /^Commands/}).focus();
+  expect(await browserFindAvailable()).toBe(true);
+
+  await row(page, 1).focus();
+  await page.keyboard.press('ControlOrMeta+g');
+  await expect(row(page, 1)).toHaveCount(0);
+  await expect(row(page, 2)).toHaveCount(0);
+  await expect(page.getByRole('grid').getByText('$14.67', {exact: true})).toBeVisible();
 });
