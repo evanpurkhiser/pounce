@@ -4,13 +4,15 @@ import {toast} from 'sonner';
 
 import type {Row} from './api';
 import {message} from './editChanges';
-import {projectedHistory, type EditIssue} from './editQueue';
+import {pendingEdits, projectedHistory, type EditIssue} from './editQueue';
 import type {Session} from './session';
 
 function issueMessage(issue: EditIssue): string {
   switch (issue.kind) {
     case 'unavailable':
       return `Transaction #${issue.id} is unavailable.`;
+    case 'groupUnavailable':
+      return 'The transaction group is unavailable.';
     case 'missingConfirmation':
       return `Missing write confirmation for #${issue.id}.`;
     case 'conflict':
@@ -34,11 +36,18 @@ function issueMessage(issue: EditIssue): string {
   }
 }
 
-export function useEdits({edits}: Session, rows: Row[]) {
+export function useEdits({edits}: Session, rows: Row[], currency?: Row['currency']) {
   const state = useSyncExternalStore(edits.subscribe, edits.getState);
   const {phase, issues} = state;
+  const restoringSelection = pendingEdits(state).some(
+    ({operation, edit}) =>
+      operation === 'undo' && edit.kind === 'membership' && Boolean(edit.selection),
+  );
   const history = useMemo(() => projectedHistory(state), [state]);
-  const visibleRows = useMemo(() => edits.project(rows, state), [edits, rows, state]);
+  const visibleRows = useMemo(
+    () => edits.project(rows, currency, state),
+    [edits, rows, currency, state],
+  );
 
   useEffect(() => {
     let previous = edits.getState().completion;
@@ -73,6 +82,7 @@ export function useEdits({edits}: Session, rows: Row[]) {
 
   return {
     busy: phase.kind !== 'idle',
+    restoringSelection,
     rows: visibleRows,
     issues: issues.map(issueMessage),
     clearIssues: edits.clearIssues,

@@ -66,7 +66,7 @@ function replayLayout(
 }
 
 // A member belongs to only one group, so its smallest ID identifies the preview.
-export function groupPreviewId(ids: number[]) {
+function groupPreviewId(ids: number[]) {
   return -ids.reduce((smallest, member) => Math.min(smallest, member));
 }
 
@@ -164,4 +164,13 @@ export function projectGroupRows(
       .map(row => ({...row, group_parent_id: null})),
     ...nextParents,
   ];
+}
+
+export function withGroupOrder(row: Row): Row {
+  if (!row.is_group_parent || !row.children?.length) {
+    return row;
+  }
+
+  // The order stays stable when Lunch Money assigns the group a server ID.
+  return {...row, orderId: Math.max(...row.children.map(child => child.id))};
 }

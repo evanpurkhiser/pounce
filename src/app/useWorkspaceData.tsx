@@ -24,7 +24,7 @@ export function useWorkspaceData(session: Session, range: Range) {
   });
   const load = useTransactionPages(session, range);
   const {data: allRows = []} = useLiveQuery(session.rows);
-  const edits = useEdits(session, allRows);
+  const edits = useEdits(session, allRows, metadata?.currency);
   const postedRows = useMemo(
     () => edits.rows.filter(row => !row.is_pending),
     [edits.rows],
