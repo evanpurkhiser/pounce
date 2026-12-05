@@ -88,15 +88,14 @@ export function Workspace({
     palette,
     grid,
     suspended,
-    inlineEditor,
-    cellEditor,
+    rowEditor,
     editorRow,
     commandButton,
     setSurface,
     open,
     close,
   } = surfaces;
-  const {showEditor, finishInline, closeCellEditor, changeRows} = editors;
+  const {showEditor, closeRowEditor, saveRowEditor} = editors;
   const {selectedRows} = grid;
 
   function go(next: string) {
@@ -256,34 +255,23 @@ export function Workspace({
             onSort={view.setSort}
             interaction={grid}
             open={(field, row) => showEditor(field, [row])}
-            closeCellEditor={closeCellEditor}
-            cellEditor={
-              cellEditor &&
+            closeEditor={closeRowEditor}
+            editor={
+              rowEditor &&
               editorRow && {
-                ...cellEditor,
+                ...rowEditor,
                 content: (
                   <TransactionEditor
-                    key={cellEditor.field + cellEditor.id}
-                    field={cellEditor.field}
+                    key={`${rowEditor.field}:${rowEditor.id}`}
+                    field={rowEditor.field}
                     rows={[editorRow]}
                     metadata={metadata}
                     payees={data.payees}
-                    close={() => closeCellEditor(true)}
-                    save={(label, patch) => {
-                      closeCellEditor(true);
-                      changeRows(label, [editorRow], patch);
-                    }}
+                    inline={rowEditor.kind === 'inline'}
+                    close={closeRowEditor}
+                    save={saveRowEditor}
                   />
                 ),
-              }
-            }
-            inlineEditor={
-              inlineEditor && {
-                ...inlineEditor,
-                payees: data.payees,
-                apply: finishInline,
-                cancel: () => finishInline(),
-                leave: value => finishInline(value, false),
               }
             }
             metadata={metadata}

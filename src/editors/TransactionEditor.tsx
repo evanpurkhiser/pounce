@@ -11,21 +11,41 @@ function commonValue(values: string[]) {
   return values.every(value => value === first) ? (first ?? '') : '';
 }
 
-export function TransactionEditor({
-  field,
-  rows,
-  metadata,
-  payees,
-  save,
-  close,
-}: {
+interface TransactionEditorProps {
   field: Field;
   rows: Row[];
   metadata?: Metadata;
   payees: string[];
-  save: (label: string, patch: RowPatch) => void;
-  close: () => void;
-}) {
+  inline?: boolean;
+  save: (label: string, patch: RowPatch, restoreFocus?: boolean) => void;
+  close: (restoreFocus?: boolean) => void;
+}
+
+function textBindings(
+  {inline, save, close}: TransactionEditorProps,
+  label: string,
+  key: 'payee' | 'notes',
+) {
+  const apply = (value: string, restoreFocus = true) =>
+    save(label, {[key]: value}, restoreFocus);
+
+  return {
+    apply,
+    cancel: close,
+    onLeave: inline
+      ? (value?: string) => {
+          if (value === undefined) {
+            close(false);
+          } else {
+            apply(value, false);
+          }
+        }
+      : undefined,
+  };
+}
+
+export function TransactionEditor(props: TransactionEditorProps) {
+  const {field, rows, metadata, payees, inline, save} = props;
   if (!rows.length) {
     return <p className={ui.editor}>The target rows are unavailable for editing.</p>;
   }
@@ -71,20 +91,18 @@ export function TransactionEditor({
         <PayeeEditor
           value={commonValue(rows.map(row => row.payee))}
           payees={payees}
-          apply={payee => save('Changed payee', {payee})}
-          cancel={close}
+          {...textBindings(props, 'Changed payee', 'payee')}
         />
       );
     case 'note': {
       const notes = rows.map(row => row.notes ?? '');
+      const label = rows.length === 1 ? 'Changed note' : 'Changed notes';
       return (
         <NoteEditor
+          inline={inline}
           value={commonValue(notes)}
           mixed={new Set(notes).size > 1}
-          cancel={close}
-          apply={value =>
-            save(rows.length === 1 ? 'Changed note' : 'Changed notes', {notes: value})
-          }
+          {...textBindings(props, label, 'notes')}
         />
       );
     }
