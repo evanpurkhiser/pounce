@@ -22,9 +22,15 @@ import {
   type Header,
   type Row as TableRow,
 } from '@tanstack/react-table';
-import {Check, Group, Repeat2, Split} from 'lucide-react';
+import {Check} from 'lucide-react';
 
-import {money, type Metadata, type Row} from '../data/api';
+import {
+  canEditRow,
+  transactionRef,
+  type Metadata,
+  type Row,
+  type TransactionRef,
+} from '../data/api';
 import {NoteEditor, PayeeEditor} from '../editors/Editors';
 import {CheckboxIcon} from '../ui/CheckboxIcon';
 import paletteStyles from '../ui/Palette.module.css';
@@ -48,12 +54,13 @@ import {
   type Field,
   type InlineEditorField,
 } from './transactionActions';
+import {TransactionAmount} from './TransactionAmount';
 import {TransactionTag} from './TransactionTag';
 import type {GridInteraction} from './useTransactionGrid';
 
 interface InlineEditor {
   field: InlineEditorField;
-  id: number;
+  id: TransactionRef;
   payees: string[];
   apply: (value: string) => void;
   cancel: () => void;
@@ -74,7 +81,12 @@ type GridProps = Omit<GridActions, 'toggleRow' | 'toggleAll'> & {
   rows: Row[];
   interaction: GridInteraction;
   inlineEditor?: InlineEditor;
-  cellEditor?: CellEditorTarget & {anchor: HTMLElement; content: ReactNode};
+  cellEditor?: {
+    id: TransactionRef;
+    field: CellEditorField;
+    anchor: HTMLElement;
+    content: ReactNode;
+  };
   closeCellEditor: (restoreRowFocus: boolean) => void;
   metadata?: Metadata;
   loading: boolean;
@@ -121,7 +133,7 @@ function cellClass(id: string) {
   }
 }
 
-function cellEditorTriggerId(field: CellEditorField, id: number) {
+function cellEditorTriggerId(field: CellEditorField, id: TransactionRef) {
   return `edit-${field}-${id}`;
 }
 
@@ -213,7 +225,7 @@ const TransactionTable = memo(function TransactionTable({
       data: rows,
       columns: columnDefs,
       features,
-      getRowId: row => String(row.id),
+      getRowId: row => String(transactionRef(row)),
       // The workspace computes the order shared by search, range selection, and the palette.
       manualSorting: true,
       enableSortingRemoval: false,
@@ -293,7 +305,9 @@ const TransactionTable = memo(function TransactionTable({
             actions={actions}
             metadata={metadata}
             editorTriggers={editorTriggers}
-            inlineEditor={inlineEditor?.id === row.original.id ? inlineEditor : undefined}
+            inlineEditor={
+              inlineEditor?.id === transactionRef(row.original) ? inlineEditor : undefined
+            }
           />
         ))}
         {!tableRows.length && (
@@ -307,43 +321,6 @@ const TransactionTable = memo(function TransactionTable({
     </table>
   );
 });
-
-function TransactionAmount({transaction}: {transaction: Row}) {
-  const amount = Number(transaction.amount);
-  // Lunch Money uses negative amounts for credits.
-  const isCredit = amount < 0;
-
-  return (
-    <span className={styles.amountContent}>
-      <span className={styles.amountIndicators}>
-        {transaction.is_group_parent && (
-          <span role="img" aria-label="Transaction group" title="Transaction group">
-            <Group className={ui.actionIcon} aria-hidden />
-          </span>
-        )}
-        {(transaction.is_split_parent ||
-          typeof transaction.split_parent_id === 'number') && (
-          <span role="img" aria-label="Split transaction" title="Split transaction">
-            <Split className={ui.actionIcon} aria-hidden />
-          </span>
-        )}
-        {typeof transaction.recurring_id === 'number' && (
-          <span
-            role="img"
-            aria-label="Recurring transaction"
-            title="Recurring transaction"
-          >
-            <Repeat2 className={ui.actionIcon} aria-hidden />
-          </span>
-        )}
-      </span>
-      <span className={isCredit ? styles.creditAmount : undefined}>
-        {isCredit ? '+' : ''}
-        {money(Math.abs(amount), transaction.currency)}
-      </span>
-    </span>
-  );
-}
 
 function TransactionReview({transaction}: {transaction: Row}) {
   const reviewed = transaction.status === 'reviewed';
@@ -507,6 +484,10 @@ const TransactionRow = memo(function TransactionRow({
     const content =
       typeof value === 'string' ? <span title={value || undefined}>{value}</span> : value;
 
+    if (!canEditRow(transaction)) {
+      return <span className={styles.cellContent}>{content}</span>;
+    }
+
     if (isCellEditorField(field)) {
       return (
         <Popover.Trigger
@@ -515,8 +496,8 @@ const TransactionRow = memo(function TransactionRow({
               editorTriggers.set(element, {id, field});
             }
           }}
-          id={cellEditorTriggerId(field, id)}
-          className={styles.cellAction}
+          id={cellEditorTriggerId(field, transactionRef(transaction))}
+          className={`${styles.cellContent} ${styles.cellAction}`}
           data-grid-control
           tabIndex={-1}
           aria-label={name}
@@ -529,7 +510,7 @@ const TransactionRow = memo(function TransactionRow({
     return (
       <button
         type="button"
-        className={styles.cellAction}
+        className={`${styles.cellContent} ${styles.cellAction}`}
         data-grid-control
         tabIndex={-1}
         aria-label={name}

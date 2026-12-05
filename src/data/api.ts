@@ -93,6 +93,7 @@ export const accountKey = (row: Row) =>
       ? `plaid:${row.plaid_account_id}`
       : 'cash';
 export const isGroupPreview = (row: Row) => row.id < 0;
+export const canEditRow = (row: Row) => !isGroupPreview(row);
 export const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
   typeof row.split_parent_id === 'number' ||
