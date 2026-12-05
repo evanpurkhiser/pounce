@@ -1,14 +1,39 @@
 import {getLocalTimeZone, parseDate, today} from '@internationalized/date';
-import {LunchMoneyClient, type components} from '@lunch-money/lunch-money-js-v2';
+import {
+  LunchMoneyClient,
+  type components,
+  type GroupTransactionsBody,
+} from '@lunch-money/lunch-money-js-v2';
 
 import {createCategories, type Categories} from './categories';
 
 type Schema = components['schemas'];
-export type Row = Schema['transactionObject'];
+export type GroupRef = `group:${string}`;
+export const newGroupRef = (): GroupRef => `group:${crypto.randomUUID()}`;
+export type TransactionRef = number | GroupRef;
+export type Row = Schema['transactionObject'] & {groupRef?: GroupRef};
+const existingGroupPrefix = 'group:existing:';
+
+export const existingGroupRef = (id: number): GroupRef => `${existingGroupPrefix}${id}`;
+
+export function existingGroupId(ref: GroupRef) {
+  if (ref.startsWith(existingGroupPrefix)) {
+    return Number(ref.slice(existingGroupPrefix.length));
+  }
+}
+
+export function transactionRef(row: Row): TransactionRef {
+  return (
+    row.groupRef ??
+    (row.is_group_parent && row.id > 0 ? existingGroupRef(row.id) : row.id)
+  );
+}
 
 export type Patch = Partial<
   Pick<Row, 'payee' | 'date' | 'category_id' | 'tag_ids' | 'notes'>
 > & {status?: 'reviewed' | 'unreviewed'};
+
+export type Group = GroupTransactionsBody;
 
 export interface Update {
   id: number;
@@ -81,6 +106,8 @@ export const accountKey = (row: Row) =>
     : row.plaid_account_id
       ? `plaid:${row.plaid_account_id}`
       : 'cash';
+
+export const isGroupPreview = (row: Row) => row.id < 0;
 
 export const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
