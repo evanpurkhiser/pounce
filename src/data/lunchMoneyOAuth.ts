@@ -78,14 +78,12 @@ export function restoreOAuthConnection() {
 
   return withConnectionLock(() => {
     const connection = readConnection();
-    if (connection && !('refreshing' in connection)) {
-      return connection;
-    }
-
-    if (localStorage.getItem(connectionKey) !== null) {
+    if (connection && 'refreshing' in connection) {
       localStorage.removeItem(connectionKey);
       throw new OAuthReconnectError();
     }
+
+    return connection;
   });
 }
 

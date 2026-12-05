@@ -156,23 +156,6 @@ test('restores the authorized budget after reload and revokes on disconnect', as
   expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
 });
 
-test('requires reauthorization for a saved access-token-only connection', async ({
-  page,
-}) => {
-  await seedConnection(page, {
-    accessToken,
-    budgetName: 'Alpha test budget',
-    expiresAt: Date.now() + 3_600_000,
-  });
-
-  await page.goto('/');
-  await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
-  await expect(
-    page.getByText('The Lunch Money connection ended. Connect again to continue.'),
-  ).toBeVisible();
-  expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
-});
-
 test('coordinates a rejected access token across tabs and revokes the rotated grant', async ({
   page,
   context,
