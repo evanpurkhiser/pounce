@@ -77,12 +77,23 @@ export function createTransactionRows(source: Pick<DataSource, 'transactionsPage
   }
 
   function mergeRow(row: Row) {
+    if (typeof row.group_parent_id === 'number') {
+      removeRow(row.id);
+      return;
+    }
+
     if (rows.has(row.id)) {
       rows.update(row.id, draft => {
         Object.assign(draft, row);
       });
     } else {
       rows.insert(row);
+    }
+  }
+
+  function removeRow(id: number) {
+    if (rows.has(id)) {
+      rows.delete(id);
     }
   }
 
@@ -99,5 +110,5 @@ export function createTransactionRows(source: Pick<DataSource, 'transactionsPage
     return operation;
   }
 
-  return {rows, loadPage, applyPages, mergeRow, withWrite};
+  return {rows, loadPage, applyPages, mergeRow, removeRow, withWrite};
 }
