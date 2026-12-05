@@ -65,13 +65,14 @@ function WorkspaceStatus({data}: {data: WorkspaceData}) {
 
 export function Workspace({
   session,
-  live,
-  connect,
+  budgetName,
+  disconnect,
 }: {
   session: Session;
-  live: boolean;
-  connect: (token?: string) => void;
+  budgetName?: string;
+  disconnect: () => void;
 }) {
+  const live = Boolean(budgetName);
   const [month, setMonth] = useState(currentMonth);
   const [customRange, setCustomRange] = useState<Range>();
 
@@ -126,8 +127,8 @@ export function Workspace({
     go,
     range,
     widen: setCustomRange,
-    live,
-    connect,
+    budgetName,
+    disconnect,
   });
   return (
     <>

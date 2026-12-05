@@ -22,19 +22,31 @@ and keep your budget in view as you review.
 ```sh
 mise install
 npm ci
-npm run dev
+VITE_LUNCH_MONEY_ALPHA_CLIENT_ID=your-client-id npm run dev
 ```
 
 Pounce opens with sample data.
-Choose **Connect Lunch Money**
-and enter an API token to work with your own budget.
-Pounce stores the token in your browser
-and saves live edits directly to Lunch Money.
+To work with your own budget, choose **Connect Lunch Money**,
+then **Authorize with Lunch Money** to sign in and select a budget.
+Pounce saves live edits directly to Lunch Money.
+The browser remembers the connection across reloads and renews it
+while Lunch Money accepts its refresh token.
+
+Set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to your registered Lunch Money OAuth
+client ID before starting the development server or building the app.
+Register the app's exact root URL, including the trailing slash,
+as a redirect URI.
+The OAuth client registration must include `offline_access`.
+Live connections require browser storage
+and Web Locks support in a secure context.
 
 ## Develop
 
 Run `npx playwright install chromium` once,
 then `npm test` to run the acceptance suite against sample data
 and a mocked API.
+When testing an existing build with `POUNCE_TEST_URL`,
+set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to the client ID used to build it.
+
 See the [transaction workflow spec](docs/command-palette.md)
 for keyboard behavior and API details.

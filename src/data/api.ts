@@ -134,11 +134,15 @@ function tagAccent(tag: Schema['tagObject']) {
   return background ?? text;
 }
 
-export function liveSource(apiKey: string): DataSource {
-  const client = new LunchMoneyClient({apiKey});
+export function liveSource(
+  baseUrl: string,
+  fetch: (request: Request) => Promise<Response>,
+): DataSource {
+  const options = {baseUrl, fetch};
+  const client = new LunchMoneyClient(options);
   // SDK methods inherit the abort signal from their client.
   const forRead = (signal?: AbortSignal) =>
-    signal ? new LunchMoneyClient({apiKey, signal}) : client;
+    signal ? new LunchMoneyClient({...options, signal}) : client;
 
   return {
     async metadata(signal) {
