@@ -76,10 +76,6 @@ export const transactionCountLabel = (count: number) =>
 export type InlineEditorField = Extract<Field, 'payee' | 'note'>;
 export type CellEditorField = Exclude<Field, InlineEditorField>;
 
-export function cellEditorTriggerId(field: CellEditorField, id: number) {
-  return `edit-${field}-${id}`;
-}
-
 export function isCellEditorField(value?: string): value is CellEditorField {
   return value === 'category' || value === 'date' || value === 'tags';
 }

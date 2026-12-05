@@ -1,7 +1,5 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 
-import {Popover} from '@base-ui/react/popover';
-
 import type {Row} from '../data/api';
 import {draftChange} from '../data/editChanges';
 import type {RowPatch} from '../editors/TransactionEditor';
@@ -62,7 +60,6 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     view: {visible, sort},
   } = data;
   const [surface, setSurface] = useState<WorkspaceSurface>();
-  const [cellEditorHandle] = useState(() => Popover.createHandle());
   const commandButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<() => HTMLElement | null>(undefined);
   const palette = surface?.kind === 'palette' ? surface : undefined;
@@ -127,9 +124,7 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     cellEditor,
     suspended,
     grid,
-    cellEditorHandle,
     commandButton,
-    pendingFocus,
     setSurface,
     restoreFocus,
     open,
@@ -146,8 +141,6 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     cellEditor,
     inlineEditor,
     editorRow,
-    commandButton,
-    pendingFocus,
     setSurface,
     open,
     close,
@@ -179,9 +172,8 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
 
     if (rows.length === 1 && !palette) {
       const [{id}] = rows;
-      const anchor = grid.cellElement(id, field);
+      const anchor = grid.revealEditorCell(id, field);
       if (anchor) {
-        anchor.scrollIntoView({block: 'nearest', inline: 'nearest'});
         setSurface(
           isCellEditorField(field)
             ? {kind: 'cell', id, field, anchor}
@@ -201,8 +193,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
 
     setSurface(current => (current === cellEditor ? undefined : current));
     if (restoreRowFocus) {
-      pendingFocus.current = () =>
-        grid.rowElement(cellEditor.id) ?? commandButton.current;
+      grid.restoreRowFocus(cellEditor.id);
     }
   }
 
@@ -234,7 +225,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
       }
     }
     if (restore) {
-      pendingFocus.current = () => grid.rowElement(id) ?? commandButton.current;
+      grid.restoreRowFocus(id);
     }
   }
 

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -182,16 +183,23 @@ function useGridFocus(
   const [hasFocus, setHasFocus] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const tabStop = useRef<HTMLElement | null>(null);
+  const rowToRestore = useRef<number>(undefined);
   const previousOrder = useRef<number[]>([]);
-  function rowElement(id?: number) {
-    return id === undefined
-      ? null
-      : (ref.current?.querySelector<HTMLTableRowElement>(`[data-row-id="${id}"]`) ??
-          null);
-  }
+  const rowElement = useCallback(
+    (id?: number) =>
+      id === undefined
+        ? null
+        : (ref.current?.querySelector<HTMLTableRowElement>(`[data-row-id="${id}"]`) ??
+          null),
+    [],
+  );
 
-  function cellElement(id: number, field: Field) {
-    return rowElement(id)?.querySelector<HTMLElement>(`[data-editor-cell="${field}"]`);
+  function revealEditorCell(id: number, field: Field) {
+    const cell = rowElement(id)?.querySelector<HTMLElement>(
+      `[data-editor-cell="${field}"]`,
+    );
+    cell?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+    return cell;
   }
 
   function focusedElement() {
@@ -250,6 +258,16 @@ function useGridFocus(
     previousOrder.current = order;
   }, [visible, active, hasFocus, suspended, order]);
 
+  useLayoutEffect(() => {
+    const id = rowToRestore.current;
+    if (suspended || id === undefined) {
+      return;
+    }
+
+    rowToRestore.current = undefined;
+    focusTarget(rowElement(id) ?? fallback.current);
+  }, [suspended, fallback, rowElement]);
+
   function onFocusCapture(event: FocusEvent<HTMLDivElement>) {
     const target = event.target;
     if (!event.currentTarget.contains(target)) {
@@ -282,7 +300,10 @@ function useGridFocus(
     hasFocus,
     ref,
     rowElement,
-    cellElement,
+    revealEditorCell,
+    restoreRowFocus: (id: number) => {
+      rowToRestore.current = id;
+    },
     tableElement,
     setTabStop,
     focusedElement,
@@ -534,7 +555,8 @@ export function useTransactionGrid(
     focusedRow,
     selectedRows,
     rowElement,
-    cellElement: focus.cellElement,
+    revealEditorCell: focus.revealEditorCell,
+    restoreRowFocus: focus.restoreRowFocus,
     focusRow,
     focusTarget,
     focusedTransaction,
