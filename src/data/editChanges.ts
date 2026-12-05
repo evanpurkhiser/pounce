@@ -1,6 +1,12 @@
 import {LunchMoneyError} from '@lunch-money/lunch-money-js-v2';
 
-import {transactionRef, type Patch, type Row, type TransactionRef} from './api';
+import {
+  canEditRow,
+  transactionRef,
+  type Patch,
+  type Row,
+  type TransactionRef,
+} from './api';
 
 export interface Change<Target extends TransactionRef = number> {
   id: Target;
@@ -54,6 +60,10 @@ export function pickFields(values: Patch | Row, fields: EditableKey[]): Patch {
 }
 
 export function draftChange(row: Row, patch: Patch): Change<TransactionRef> | undefined {
+  if (!canEditRow(row)) {
+    return undefined;
+  }
+
   const fields = patchKeys(patch).filter(key => !equalField(key, row, patch));
   if (fields.length) {
     return {
