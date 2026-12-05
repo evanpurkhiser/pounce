@@ -1,6 +1,6 @@
 import {expect, test} from '@playwright/test';
 
-import {currentMonth, monthRange} from '../src/data/api';
+import {currentMonth, monthRange, shiftMonth} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 import {draftChange} from '../src/data/editChanges';
 import {createEditQueue, projectedHistory} from '../src/data/editQueue';
@@ -301,3 +301,323 @@ test('a local cache failure keeps the confirmed write in undo history', async ()
   await settled(session);
   expect(session.rows.get(row.id)?.notes).toBe('');
 });
+
+async function expectSaved(session: Session) {
+  const state = await settled(session);
+  expect(state.issues).toEqual([]);
+}
+
+test('grouping waits for one batch of transaction reads before starting the next', async () => {
+  const {source, session, page} = await loadSession();
+  const previous = await source.transactionsPage(
+    monthRange(shiftMonth(currentMonth(), -1)),
+    0,
+  );
+  const ids = [...page.rows, ...previous.rows]
+    .filter(row => !row.is_pending)
+    .slice(0, 17)
+    .map(row => row.id);
+  const gate = Promise.withResolvers<void>();
+  const reads: number[] = [];
+  const {get} = source;
+  source.get = async id => {
+    reads.push(id);
+    if (id === ids[0]) {
+      await gate.promise;
+    }
+
+    return get(id);
+  };
+
+  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  await expect.poll(() => reads).toEqual(ids.slice(0, 16));
+  gate.resolve();
+  await expectSaved(session);
+  expect(reads).toEqual(ids);
+  const group = [...session.rows.values()].find(row => row.is_group_parent);
+  expect(group?.children?.map(row => row.id)).toEqual(ids);
+});
+
+test('grouping a split child keeps its split relationship through undo and redo', async () => {
+  const {source, session, page} = await loadSession();
+  const [child, ordinary] = page.rows;
+  const splitParentId = 1000;
+  const {get} = source;
+  source.get = async id => {
+    const row = await get(id);
+    return id === child.id ? {...row, split_parent_id: splitParentId} : row;
+  };
+
+  const ids = [child.id, ordinary.id];
+  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  await expectSaved(session);
+  expect(session.rows.has(child.id)).toBe(false);
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(session.rows.get(child.id)).toMatchObject({
+    split_parent_id: splitParentId,
+    group_parent_id: null,
+  });
+
+  session.edits.replay('redo');
+  await expectSaved(session);
+  expect(session.rows.has(child.id)).toBe(false);
+});
+
+test('grouping shares history with field edits and redo can recreate a new parent', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second] = page.rows;
+  session.edits.save({
+    label: 'Changed note',
+    changes: [draftChange(first, {notes: 'Keep on the original transaction'})!],
+  });
+  session.edits.save({
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids: [first.id, second.id]},
+  });
+  await expectSaved(session);
+
+  const original = [...session.rows.values()].find(row => row.is_group_parent)!;
+  expect(original).toMatchObject({
+    date: first.date,
+    payee: first.payee,
+    amount: '14.6700',
+    children: [{id: first.id}, {id: second.id}],
+  });
+  expect([first, second].filter(row => session.rows.has(row.id))).toEqual([]);
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(session.rows.has(original.id)).toBe(false);
+  expect(session.rows.get(first.id)?.notes).toBe('Keep on the original transaction');
+
+  session.edits.replay('undo');
+  await settled(session);
+  expect(session.rows.get(first.id)?.notes).toBe(first.notes ?? '');
+
+  session.edits.replay('redo');
+  session.edits.replay('redo');
+  await expectSaved(session);
+  const recreated = [...session.rows.values()].find(row => row.is_group_parent)!;
+  expect(recreated.id).not.toBe(original.id);
+  const member = await source.get(first.id);
+  expect(member).toMatchObject({
+    group_parent_id: recreated.id,
+    notes: 'Keep on the original transaction',
+  });
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(session.rows.get(first.id)?.group_parent_id).toBeNull();
+});
+
+test('a group write that loses its response remains undoable after confirmation', async () => {
+  const {source, session, page} = await loadSession();
+  const ids = page.rows.slice(0, 2).map(row => row.id);
+  const group = source.group;
+  source.group = async input => {
+    await group(input);
+    throw new Error('Connection interrupted');
+  };
+  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  const state = await settled(session);
+  expect(state.issues).toContainEqual(expect.objectContaining({kind: 'requestFailed'}));
+  expect(state.history.undo).toHaveLength(1);
+  expect([...session.rows.values()].filter(row => row.is_group_parent)).toHaveLength(1);
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(ids.every(id => session.rows.get(id)?.group_parent_id === null)).toBe(true);
+});
+
+test('a group write can be confirmed after both the response and first read are lost', async () => {
+  const {source, session, page} = await loadSession();
+  const ids = page.rows.slice(0, 2).map(row => row.id);
+  const {group, get} = source;
+  source.group = async input => {
+    await group(input);
+    source.get = () => {
+      source.get = get;
+      return Promise.reject(new Error('Read interrupted'));
+    };
+    throw new Error('Write response interrupted');
+  };
+
+  session.edits.save({label: 'Grouped', group: {kind: 'group', ids}});
+  const state = await settled(session);
+  expect(state.history.undo).toHaveLength(1);
+  expect(state.issues).toHaveLength(1);
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(ids.every(id => session.rows.get(id)?.group_parent_id === null)).toBe(true);
+});
+
+test('ungrouping reads the group members from the freshly fetched parent', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second] = page.rows;
+  const parent = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Group',
+  });
+  const {get} = source;
+  const reads: number[] = [];
+  source.get = id => {
+    reads.push(id);
+    return get(id);
+  };
+
+  session.edits.save({label: 'Ungrouped', group: {kind: 'ungroup', ids: [parent.id]}});
+  await expectSaved(session);
+  expect(reads).toEqual([parent.id]);
+});
+
+test('ungrouping preserves a parent linked to a recurring item', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second] = page.rows;
+  const parent = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Group',
+  });
+  const {get} = source;
+  source.get = async id => {
+    const row = await get(id);
+    return id === parent.id ? {...row, recurring_id: 1} : row;
+  };
+
+  session.edits.save({label: 'Ungrouped', group: {kind: 'ungroup', ids: [parent.id]}});
+  const state = await settled(session);
+  expect(state.issues).toContainEqual({
+    kind: 'unexpectedFailure',
+    error: expect.objectContaining({
+      message: expect.stringContaining('Unlink recurring items'),
+    }),
+  });
+  expect(await get(parent.id)).toEqual(parent);
+});
+
+test('undoing an ungroup restores the metadata of an existing group', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second, third] = page.rows;
+  const existing = await source.group({
+    ids: [first.id, second.id],
+    date: second.date,
+    payee: 'Weekend purchases',
+    category_id: 1,
+    tag_ids: [2, 3],
+    notes: 'Paid together',
+    status: 'reviewed',
+  });
+  session.edits.save({
+    label: 'Ungrouped transactions',
+    group: {kind: 'ungroup', ids: [existing.id, third.id]},
+  });
+  await expectSaved(session);
+  expect(await source.get(third.id)).toEqual(third);
+  expect(session.rows.get(first.id)?.group_parent_id).toBeNull();
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  const restored = [...session.rows.values()].find(row => row.is_group_parent);
+  expect(restored).toMatchObject({
+    date: second.date,
+    payee: 'Weekend purchases',
+    category_id: 1,
+    tag_ids: [2, 3],
+    notes: 'Paid together',
+    status: 'reviewed',
+  });
+});
+
+test('adding a transaction to a group preserves its details and can be replayed', async () => {
+  const {source, session, page, range, signal} = await loadSession();
+  const [first, second, third] = page.rows;
+  const details = {
+    date: second.date,
+    payee: 'Shared rides',
+    category_id: 4,
+    tag_ids: [2],
+    notes: 'Split with a friend',
+    status: 'reviewed' as const,
+  };
+  const original = await source.group({ids: [first.id, second.id], ...details});
+  const refreshed = await session.loadPage(range, 0, signal);
+  expect(session.applyPages(range, [refreshed])).toBe(true);
+  session.edits.save({
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids: [third.id, original.id]},
+  });
+  await expectSaved(session);
+
+  const group = () => [...session.rows.values()].find(row => row.is_group_parent);
+  expect(group()).toMatchObject({
+    ...details,
+    children: [{id: first.id}, {id: second.id}, {id: third.id}],
+  });
+  expect(session.rows.has(original.id)).toBe(false);
+
+  session.edits.replay('undo');
+  await expectSaved(session);
+  expect(group()).toMatchObject({
+    ...details,
+    children: [{id: first.id}, {id: second.id}],
+  });
+  expect(session.rows.get(third.id)?.group_parent_id).toBeNull();
+
+  session.edits.replay('redo');
+  await expectSaved(session);
+  expect(group()?.children).toHaveLength(3);
+});
+
+for (const refreshSucceeds of [true, false]) {
+  test(`a failed merge keeps confirmed ungrouping undoable ${refreshSucceeds ? 'after refreshing' : 'when refresh fails'}`, async () => {
+    const {source, session, page, range, signal} = await loadSession();
+    const ids = page.rows.slice(0, 4).map(row => row.id);
+    const oldGroups = await Promise.all([
+      source.group({ids: ids.slice(0, 2), date: page.rows[0].date, payee: 'First group'}),
+      source.group({ids: ids.slice(2), date: page.rows[2].date, payee: 'Second group'}),
+    ]);
+    const refreshed = await session.loadPage(range, 0, signal);
+    expect(session.applyPages(range, [refreshed])).toBe(true);
+
+    const {get, group} = source;
+    source.group = async () => {
+      if (!refreshSucceeds) {
+        source.get = async () => {
+          throw new Error('Refresh failed');
+        };
+      }
+      throw new Error('Merge failed');
+    };
+    session.edits.save({
+      label: 'Grouped transactions',
+      group: {kind: 'group', ids: oldGroups.map(row => row.id)},
+    });
+    const state = await settled(session);
+    const operations = refreshSucceeds ? ['write'] : ['write', 'read'];
+    const expectedIssues = operations.map(operation =>
+      expect.objectContaining({kind: 'requestFailed', operation}),
+    );
+
+    expect(state.issues).toEqual(expectedIssues);
+    expect(state.history.undo).toHaveLength(1);
+    expect(ids.every(id => session.rows.get(id)?.group_parent_id === null)).toBe(true);
+
+    source.get = get;
+    source.group = group;
+    session.edits.replay('undo');
+    await expectSaved(session);
+    const restored = [...session.rows.values()].filter(row => row.is_group_parent);
+    expect(restored.map(row => row.payee).sort()).toEqual([
+      'First group',
+      'Second group',
+    ]);
+    expect(restored.map(row => row.children?.map(child => child.id))).toEqual([
+      ids.slice(0, 2),
+      ids.slice(2),
+    ]);
+  });
+}
