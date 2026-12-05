@@ -34,7 +34,7 @@ export function useWorkspaceShortcuts({
   } = data;
   const {grid, suspended, open} = surfaces;
   const {keyboardTargets} = grid;
-  const {clearFilters, review, saveGroup, showEditor} = editors;
+  const {clearFilters, review, saveGroup, showEditor, undo} = editors;
   const gridKeys = !suspended && grid.hasFocus;
   const canNavigateRows = !suspended && visible.length > 0;
   const enterGridKeys = canNavigateRows && !grid.hasFocus;
@@ -48,7 +48,7 @@ export function useWorkspaceShortcuts({
     },
     {
       hotkey: shortcuts.undo,
-      callback: () => edits.replay('undo'),
+      callback: undo,
       options: {enabled: edits.canUndo && !suspended},
     },
     {

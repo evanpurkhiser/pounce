@@ -1,9 +1,10 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 
-import type {Row} from '../data/api';
+import {isGroupPreview, type Row} from '../data/api';
 import {draftChange} from '../data/editChanges';
 import type {GroupEdit} from '../data/transactionGroups';
 import type {RowPatch} from '../editors/TransactionEditor';
+import {selectionKey} from '../transactions/selection';
 import {
   isCellEditorField,
   reviewTargets,
@@ -58,9 +59,11 @@ function workspaceRowEditors(surface: WorkspaceSurface | undefined, rows: Row[])
 export function useWorkspaceSurfaces(data: WorkspaceData) {
   const {
     metadata,
+    edits,
     view: {visible, sort},
   } = data;
   const [surface, setSurface] = useState<WorkspaceSurface>();
+  const restorePaletteOrigin = useRef(true);
   const commandButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<() => HTMLElement | null>(undefined);
   const palette = surface?.kind === 'palette' ? surface : undefined;
@@ -70,7 +73,14 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     visible,
   );
   const suspended = Boolean(palette) || Boolean(editorRow);
-  const grid = useTransactionGrid(visible, suspended, commandButton, metadata);
+  const grid = useTransactionGrid(
+    visible,
+    suspended,
+    commandButton,
+    metadata,
+    edits.restoringSelection,
+    edits.busy,
+  );
 
   useLayoutEffect(() => {
     grid.endRange();
@@ -104,6 +114,7 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
   }
 
   function open(next: Overlay) {
+    restorePaletteOrigin.current = true;
     const origin = palette?.origin ?? {
       element:
         document.activeElement instanceof HTMLElement ? document.activeElement : null,
@@ -112,9 +123,14 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     setSurface({kind: 'palette', overlay: next, origin});
   }
 
-  function close() {
-    pendingFocus.current = restoreFocus;
+  function dismiss(restore: boolean) {
+    restorePaletteOrigin.current = restore;
+    pendingFocus.current = restore ? restoreFocus : undefined;
     setSurface(current => (current === palette ? undefined : current));
+  }
+
+  function close() {
+    dismiss(true);
   }
 
   return {
@@ -127,7 +143,9 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     grid,
     commandButton,
     setSurface,
-    restoreFocus,
+    restoreFocus: () =>
+      restorePaletteOrigin.current ? restoreFocus() : (false as const),
+    dismiss,
     open,
     close,
   };
@@ -143,6 +161,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     inlineEditor,
     editorRow,
     setSurface,
+    dismiss,
     open,
     close,
   } = surfaces;
@@ -166,7 +185,8 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     });
   }
 
-  function showEditor(field: Field, rows: Row[]) {
+  function showEditor(field: Field, candidates: Row[]) {
+    const rows = candidates.filter(row => !isGroupPreview(row));
     if (!rows.length) {
       return;
     }
@@ -231,16 +251,39 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
   }
 
   function saveGroup(edit: GroupEdit) {
+    const {group} = edit;
+    const grouping = group.kind === 'group';
     if (overlay) {
-      close();
+      dismiss(!grouping);
     }
-    edits.save(edit);
+
+    if (grouping) {
+      const ids = new Set(group.ids);
+      const members = view.visible
+        .filter(row => ids.has(row.id))
+        .flatMap(row =>
+          row.is_group_parent ? (row.children?.map(child => child.id) ?? []) : [row.id],
+        );
+      grid.focusGroup(members);
+    }
+    edits.save({
+      ...edit,
+      selection: grouping ? grid.selectedRows.map(selectionKey) : undefined,
+    });
+  }
+
+  function undo() {
+    const edit = edits.replay('undo');
+    if (edit && 'group' in edit && edit.selection) {
+      grid.restoreSelection(edit.selection);
+    }
   }
 
   return {
     clearFilters,
     changeRows,
     saveGroup,
+    undo,
     showEditor,
     closeCellEditor,
     review,

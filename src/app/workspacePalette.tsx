@@ -1,6 +1,12 @@
 import {useState} from 'react';
 
-import {currentMonth, monthLabel, shiftMonth, type Range} from '../data/api';
+import {
+  currentMonth,
+  isGroupPreview,
+  monthLabel,
+  shiftMonth,
+  type Range,
+} from '../data/api';
 import {RangeEditor} from '../editors/Editors';
 import {TransactionEditor} from '../editors/TransactionEditor';
 import {editTitle, transactionCountLabel} from '../transactions/transactionActions';
@@ -47,7 +53,7 @@ export function workspaceModal({
   const {filters, search, gridSort, visible} = view;
   const {palette, overlay, grid, open, close} = surfaces;
   const {focusedRow, selectedRows} = grid;
-  const {clearFilters, changeRows, saveGroup, showEditor, review} = editors;
+  const {clearFilters, changeRows, saveGroup, showEditor, review, undo} = editors;
   if (!overlay) {
     return;
   }
@@ -79,7 +85,7 @@ export function workspaceModal({
       ? [
           tableCommand('undo', () => {
             close();
-            edits.replay('undo');
+            undo();
           }),
         ]
       : []),
@@ -105,12 +111,13 @@ export function workspaceModal({
   }
 
   const actionRows = commandTargets();
+  const editableRows = actionRows.filter(row => !isGroupPreview(row));
   const commandItems = !load.isPending
     ? [
         ...transactionCommands(
-          actionRows,
-          field => showEditor(field, actionRows),
-          status => review(status, actionRows),
+          editableRows,
+          field => showEditor(field, editableRows),
+          status => review(status, editableRows),
         ),
         ...groupCommands(actionRows, saveGroup),
       ]
