@@ -4,7 +4,7 @@ import {toast} from 'sonner';
 import {
   finishOAuth,
   restoreOAuthConnection,
-  OAuthReconnectError,
+  OAuthConnectionError,
 } from '../data/lunchMoneyOAuth';
 
 export async function initializeLunchMoneyConnection(onAuthorizing: () => void) {
@@ -19,20 +19,14 @@ export async function initializeLunchMoneyConnection(onAuthorizing: () => void) 
       toast.info('Lunch Money authorization was canceled.');
     } else {
       toast.error(
-        'Could not finish the Lunch Money authorization. Start again from Connect Lunch Money.',
+        error instanceof OAuthConnectionError
+          ? error.message
+          : 'Could not finish the Lunch Money authorization. Start again from Connect Lunch Money.',
       );
     }
   });
 
-  if (!connected) {
-    return restoreConnection();
-  }
-
-  if (connected.temporary) {
-    toast.warning('The browser could not save the Lunch Money connection.');
-  }
-
-  return connected;
+  return connected ?? restoreConnection();
 }
 
 async function restoreConnection() {
@@ -40,7 +34,7 @@ async function restoreConnection() {
     return await restoreOAuthConnection();
   } catch (error) {
     toast.warning(
-      error instanceof OAuthReconnectError
+      error instanceof OAuthConnectionError
         ? error.message
         : 'The browser could not restore the Lunch Money connection.',
     );

@@ -36,9 +36,9 @@ Set `VITE_LUNCH_MONEY_ALPHA_CLIENT_ID` to your registered Lunch Money OAuth
 client ID before starting the development server or building the app.
 Register the app's exact root URL, including the trailing slash,
 as a redirect URI.
-Include the `offline_access` scope in the OAuth client registration to enable
-refresh tokens.
-Browser refresh requires Web Locks support in a secure context.
+The OAuth client registration must include `offline_access`.
+Live connections require browser storage
+and Web Locks support in a secure context.
 
 ## Develop
 

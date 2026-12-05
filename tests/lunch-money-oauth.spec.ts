@@ -156,25 +156,20 @@ test('restores the authorized budget after reload and revokes on disconnect', as
   expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
 });
 
-test('clears a saved OAuth connection that expired while Pounce was closed', async ({
+test('requires reauthorization for a saved access-token-only connection', async ({
   page,
 }) => {
-  await page.addInitScript(
-    ({key, accessToken}) => {
-      localStorage.setItem(
-        key,
-        JSON.stringify({
-          accessToken,
-          budgetName: 'Alpha test budget',
-          expiresAt: Date.now() - 1,
-        }),
-      );
-    },
-    {key: connectionKey, accessToken},
-  );
+  await seedConnection(page, {
+    accessToken,
+    budgetName: 'Alpha test budget',
+    expiresAt: Date.now() + 3_600_000,
+  });
 
   await page.goto('/');
   await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+  await expect(
+    page.getByText('The Lunch Money connection ended. Connect again to continue.'),
+  ).toBeVisible();
   expect(await page.evaluate(key => localStorage.getItem(key), connectionKey)).toBeNull();
 });
 
@@ -187,7 +182,7 @@ test('coordinates a rejected access token across tabs and revokes the rotated gr
     accessToken,
     refreshToken,
     budgetName: 'Alpha test budget',
-    expiresAt: Date.now() + 3_600_000,
+    refreshAt: Date.now() + 3_600_000,
   });
   const secondTab = await context.newPage();
   await context.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
@@ -266,6 +261,83 @@ test('coordinates a rejected access token across tabs and revokes the rotated gr
   await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
 });
 
+test('refreshes a saved connection before the first request when its access token expired', async ({
+  page,
+}) => {
+  await seedConnection(page, {
+    id: 'expired-connection',
+    accessToken,
+    refreshToken,
+    budgetName: 'Alpha test budget',
+    refreshAt: Date.now() - 1,
+  });
+  await page.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
+    route.fulfill({json: discoveryDocument}),
+  );
+  await page.route(`${issuer}/oauth/token`, route =>
+    route.fulfill({
+      json: {
+        access_token: rotatedAccessToken,
+        refresh_token: rotatedRefreshToken,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
+    }),
+  );
+  await mockBudget(page, authorization => {
+    expect(authorization).toBe(`Bearer ${rotatedAccessToken}`);
+    return true;
+  });
+
+  const transactions = page.waitForResponse(
+    response => response.url().startsWith(`${issuer}/v2/transactions?`) && response.ok(),
+  );
+  await page.goto('/');
+  await transactions;
+  await expect(page.getByRole('button', {name: 'Connection', exact: true})).toBeVisible();
+});
+
+for (const failure of ['missing refresh token', 'storage unavailable'] as const) {
+  test(`stays disconnected when authorization fails with ${failure}`, async ({page}) => {
+    const {callback} = await authorize(page);
+    await page.route(`${issuer}/oauth/token`, route =>
+      route.fulfill({
+        json: {
+          access_token: accessToken,
+          refresh_token: failure === 'storage unavailable' ? refreshToken : undefined,
+          token_type: 'Bearer',
+          expires_in: 3600,
+        },
+      }),
+    );
+
+    if (failure === 'storage unavailable') {
+      await mockBudget(page, authorization => authorization === `Bearer ${accessToken}`);
+      await page.addInitScript(key => {
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name, value) {
+          if (name === key) {
+            throw new DOMException('Storage is unavailable', 'QuotaExceededError');
+          }
+
+          setItem.call(this, name, value);
+        };
+      }, connectionKey);
+    }
+
+    await page.goto(callback.href);
+    await expect(page.getByRole('button', {name: 'Connect Lunch Money'})).toBeVisible();
+    const message =
+      failure === 'missing refresh token'
+        ? 'Lunch Money did not issue a refresh token. Register Pounce with offline_access.'
+        : 'The browser could not save the Lunch Money connection.';
+    await expect(page.getByText(message)).toBeVisible();
+    expect(
+      await page.evaluate(key => localStorage.getItem(key), connectionKey),
+    ).toBeNull();
+  });
+}
+
 for (const failure of ['invalid_grant', 'lost response'] as const) {
   test(`requires new authorization after a refresh with ${failure}`, async ({page}) => {
     await seedConnection(page, {
@@ -273,7 +345,7 @@ for (const failure of ['invalid_grant', 'lost response'] as const) {
       accessToken,
       refreshToken,
       budgetName: 'Alpha test budget',
-      expiresAt: Date.now() - 1,
+      refreshAt: Date.now() - 1,
     });
     await page.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
       route.fulfill({json: discoveryDocument}),
@@ -297,6 +369,23 @@ for (const failure of ['invalid_grant', 'lost response'] as const) {
     ).toBeNull();
   });
 }
+
+test('explains the browser requirement when Web Locks are unavailable', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'locks', {value: undefined}),
+  );
+
+  await page.goto('/');
+  await page.getByRole('button', {name: 'Connect Lunch Money'}).click();
+  await page.getByRole('button', {name: 'Authorize with Lunch Money'}).click();
+  await expect(
+    page.getByText(
+      'Connecting to Lunch Money requires a secure browser context with Web Locks support.',
+    ),
+  ).toBeVisible();
+});
 
 test('requires new authorization after an interrupted rotation', async ({page}) => {
   await seedConnection(page, {refreshing: true, id: 'interrupted-connection'});
@@ -337,7 +426,12 @@ test('rejects an OAuth budget response without a valid account identity', async 
   const {callback, home} = await authorize(page);
   await page.route(`${issuer}/oauth/token`, route =>
     route.fulfill({
-      json: {access_token: accessToken, token_type: 'Bearer', expires_in: 3600},
+      json: {
+        access_token: accessToken,
+        refresh_token: refreshToken,
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
     }),
   );
   await page.route(`${issuer}/v2/me`, route =>

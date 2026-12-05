@@ -18,9 +18,11 @@ test.use({
             {
               name: connectionKey,
               value: JSON.stringify({
+                id: 'test-connection',
                 accessToken,
+                refreshToken: 'test-only-refresh-token',
                 budgetName: 'Test budget',
-                expiresAt: Date.now() + 3_600_000,
+                refreshAt: Date.now() + 3_600_000,
               }),
             },
           ],
