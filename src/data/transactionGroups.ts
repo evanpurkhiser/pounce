@@ -1,4 +1,10 @@
-import {existingGroupRef, type DataSource, type GroupRef, type Row} from './api';
+import {
+  existingGroupId,
+  existingGroupRef,
+  type DataSource,
+  type GroupRef,
+  type Row,
+} from './api';
 import type {EditKind, WriteIssue} from './editChanges';
 import {
   canGroupTransaction,
@@ -7,6 +13,7 @@ import {
   membersOf,
   parentIdsByMember,
   planMembership,
+  resolveGroupTargets,
   sameGroup,
   sameGroups,
   type GroupChange,
@@ -258,11 +265,11 @@ function groupReceipt(
   };
 }
 
-export async function persistGroupEdit(
+async function persistGroupEdit(
   source: DataSource,
   edit: GroupEdit['group'],
   kind: EditKind,
-  bindings: ReadonlyMap<number, GroupRef> = new Map(),
+  bindings: ReadonlyMap<number, GroupRef>,
 ) {
   const plan =
     edit.kind === 'membership'
@@ -271,4 +278,39 @@ export async function persistGroupEdit(
   const written = await writeGroups(source, plan.initial, planWrites(plan));
   const outcome = await reconcileWrite(source, plan, written);
   return groupReceipt(kind, plan, written.parents, outcome);
+}
+
+export function createGroupWriter(source: DataSource) {
+  const bindings = new Map<number, GroupRef>();
+
+  function resolveId(ref: GroupRef) {
+    return [...bindings].find(([, bound]) => bound === ref)?.[0] ?? existingGroupId(ref);
+  }
+
+  return {
+    resolveId,
+    decorate(row: Row) {
+      const groupRef = bindings.get(row.id);
+      return groupRef ? {...row, groupRef} : row;
+    },
+    async persist(edit: GroupEdit['group'], kind: EditKind) {
+      const target =
+        edit.kind === 'membership' ? edit : resolveGroupTargets(edit, resolveId);
+      const result = await persistGroupEdit(source, target, kind, bindings);
+
+      for (const id of result.removedParentIds) {
+        bindings.delete(id);
+      }
+      for (const [id, ref] of result.bindings) {
+        for (const [previous, bound] of bindings) {
+          if (bound === ref) {
+            bindings.delete(previous);
+          }
+        }
+        bindings.set(id, ref);
+      }
+
+      return result;
+    },
+  };
 }

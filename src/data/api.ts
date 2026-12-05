@@ -9,7 +9,7 @@ type Schema = components['schemas'];
 export type GroupRef = `group:${string}`;
 export const newGroupRef = (): GroupRef => `group:${crypto.randomUUID()}`;
 export type TransactionRef = number | GroupRef;
-export type Row = Schema['transactionObject'] & {groupRef?: GroupRef};
+export type Row = Schema['transactionObject'] & {groupRef?: GroupRef; orderId?: number};
 const existingGroupPrefix = 'group:existing:';
 
 export const existingGroupRef = (id: number): GroupRef => `${existingGroupPrefix}${id}`;

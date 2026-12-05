@@ -1,10 +1,10 @@
 import {QueryClient} from '@tanstack/react-query';
 
-import type {DataSource, Row} from './api';
+import type {DataSource, Row, TransactionRef} from './api';
 import {partitionReplay, type Edit, type EditKind, type WriteIssue} from './editChanges';
 import {createEditQueue, pendingEdits, type EditResult} from './editQueue';
 import type {GroupEdit} from './groupMembership';
-import {persistGroupEdit} from './transactionGroups';
+import {createGroupWriter} from './transactionGroups';
 import {projectRows, type TransactionEdit} from './transactionProjection';
 import {createTransactionRows} from './transactionRows';
 import {createTransactionWriter} from './transactionWrites';
@@ -22,6 +22,8 @@ export function createSession(source: DataSource) {
     merge: mergeRow,
   });
 
+  const groups = createGroupWriter(source);
+
   function invalidateAfterWrite<T>(work: () => Promise<T>) {
     return withWrite(() =>
       work().finally(() => {
@@ -31,7 +33,7 @@ export function createSession(source: DataSource) {
     );
   }
 
-  async function persistFields(edit: Edit, kind: EditKind): Promise<EditResult<Edit>> {
+  async function persistFields(edit: Edit, kind: EditKind) {
     const receipt = await invalidateAfterWrite(() => writer.persist(edit, kind));
     const {written, issues} = receipt;
     if (kind === 'save') {
@@ -61,7 +63,7 @@ export function createSession(source: DataSource) {
 
   function persistGroup(edit: GroupEdit, kind: EditKind): Promise<EditResult<GroupEdit>> {
     return invalidateAfterWrite(async () => {
-      const result = await persistGroupEdit(source, edit.group, kind);
+      const result = await groups.persist(edit.group, kind);
       const issues = [
         ...result.issues,
         ...result.removedParentIds.flatMap(id =>
@@ -77,14 +79,49 @@ export function createSession(source: DataSource) {
     });
   }
 
+  function resolveFields(edit: Edit<TransactionRef>) {
+    return edit.changes.flatMap(change => {
+      const id = typeof change.id === 'number' ? change.id : groups.resolveId(change.id);
+      return id === undefined
+        ? []
+        : [{id, target: change.id, before: change.before, after: change.after}];
+    });
+  }
+
+  async function persistTransactionEdit(
+    edit: Edit<TransactionRef>,
+    kind: EditKind,
+  ): Promise<EditResult<Edit<TransactionRef>>> {
+    const resolved = resolveFields(edit);
+    if (resolved.length !== edit.changes.length) {
+      return {issues: [{kind: 'groupUnavailable'}]};
+    }
+
+    const changes = resolved.map(({id, before, after}) => ({id, before, after}));
+    const targets = new Map(resolved.map(({id, target}) => [id, target]));
+    const result = await persistFields({...edit, changes}, kind);
+    const retarget = (saved?: Edit) =>
+      saved && {
+        ...saved,
+        changes: saved.changes.map(change => ({
+          ...change,
+          id: targets.get(change.id) ?? change.id,
+        })),
+      };
+    return {
+      ...result,
+      applied: retarget(result.applied),
+      remaining: retarget(result.remaining),
+    };
+  }
+
   const queue = createEditQueue<TransactionEdit>({
     persist: (edit, kind) =>
-      'group' in edit ? persistGroup(edit, kind) : persistFields(edit, kind),
+      'group' in edit ? persistGroup(edit, kind) : persistTransactionEdit(edit, kind),
     async recover(edit) {
       if ('changes' in edit) {
-        return invalidateAfterWrite(() =>
-          writer.refreshRows(edit.changes.map(({id}) => id)),
-        );
+        const ids = resolveFields(edit).map(({id}) => id);
+        return invalidateAfterWrite(() => writer.refreshRows(ids));
       }
 
       await query.invalidateQueries({queryKey: ['transactions']});
@@ -98,8 +135,8 @@ export function createSession(source: DataSource) {
         queue.save(edit);
       }
     },
-    project(rows: Row[], state = queue.getState()) {
-      return projectRows(pendingEdits(state), rows);
+    project(rows: Row[], currency?: Row['currency'], state = queue.getState()) {
+      return projectRows(pendingEdits(state), rows.map(groups.decorate), currency);
     },
   };
   return {source, query, rows, loadPage, applyPages, edits};
