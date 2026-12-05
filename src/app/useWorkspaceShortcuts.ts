@@ -1,6 +1,7 @@
 import {useHotkeys} from '@tanstack/react-hotkeys';
 
 import {currentMonth, shiftMonth} from '../data/api';
+import {groupCommands} from '../transactions/groupCommands';
 import {
   editActions,
   reviewShortcut,
@@ -33,11 +34,12 @@ export function useWorkspaceShortcuts({
   } = data;
   const {grid, suspended, open} = surfaces;
   const {keyboardTargets} = grid;
-  const {clearFilters, review, showEditor} = editors;
+  const {clearFilters, review, saveGroup, showEditor, undo} = editors;
   const gridKeys = !suspended && grid.hasFocus;
   const canNavigateRows = !suspended && visible.length > 0;
   const enterGridKeys = canNavigateRows && !grid.hasFocus;
   const readyForEdit = !load.isPending;
+  const grouping = readyForEdit ? groupCommands(grid.selectedRows, saveGroup) : [];
   useHotkeys([
     {
       hotkey: shortcuts.commands,
@@ -46,7 +48,7 @@ export function useWorkspaceShortcuts({
     },
     {
       hotkey: shortcuts.undo,
-      callback: () => edits.replay('undo'),
+      callback: undo,
       options: {enabled: edits.canUndo && !suspended},
     },
     {
@@ -168,6 +170,11 @@ export function useWorkspaceShortcuts({
       },
       options: {enabled: !suspended && readyForEdit},
     },
+    ...grouping.map(({shortcut, invoke}) => ({
+      hotkey: shortcut,
+      callback: invoke,
+      options: {enabled: gridKeys, target: grid.bindings.ref, ignoreInputs: true},
+    })),
     ...Object.values(editActions).map(({field, key}) => ({
       hotkey: key,
       callback: () => showEditor(field, keyboardTargets()),
