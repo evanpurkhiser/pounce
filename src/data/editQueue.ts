@@ -1,87 +1,84 @@
-import type {Row} from './api';
-import {
-  editUpdate,
-  resolvePatch,
-  type Edit,
-  type EditKind,
-  type WriteIssue,
-} from './editChanges';
+import type {EditKind, WriteIssue} from './editChanges';
 
-interface Entry {
+interface Entry<Edit> {
   kind: 'edit';
   id: symbol;
   edit: Edit;
 }
-interface Save {
+interface Save<Edit> {
   kind: 'save';
-  entry: Entry;
+  entry: Entry<Edit>;
 }
-type Job = Save | {kind: 'undo' | 'redo'; entry: Entry};
-type Redo = Entry | Save;
-interface History {
-  undo: Entry[];
-  redo: Redo[];
+type Job<Edit> = Save<Edit> | {kind: 'undo' | 'redo'; entry: Entry<Edit>};
+type Redo<Edit> = Entry<Edit> | Save<Edit>;
+interface History<Edit> {
+  undo: Array<Entry<Edit>>;
+  redo: Array<Redo<Edit>>;
 }
-type Phase = {kind: 'idle'} | {kind: 'writing'; job: Job} | {kind: 'recovering'};
-export interface EditResult {
+type Phase<Edit> =
+  | {kind: 'idle'}
+  | {kind: 'writing'; job: Job<Edit>}
+  | {kind: 'recovering'};
+export interface EditResult<Edit> {
   applied?: Edit;
   remaining?: Edit;
   savedCount?: number;
   issues: WriteIssue[];
 }
-interface Completion {
+interface Completion<Edit> {
   kind: EditKind;
   label: string;
-  result: EditResult;
+  result: EditResult<Edit>;
 }
 export type EditIssue =
   | WriteIssue
   | {kind: 'discarded'; count: number}
   | {kind: 'refreshFailed'; issues: WriteIssue[]};
 
-interface State {
-  phase: Phase;
-  queued: Job[];
-  history: History;
+interface State<Edit> {
+  phase: Phase<Edit>;
+  queued: Array<Job<Edit>>;
+  history: History<Edit>;
   issues: EditIssue[];
-  completion?: Completion;
+  completion?: Completion<Edit>;
 }
 
-type Event =
-  | {type: 'save'; entry: Entry}
-  | {type: 'replay'; direction: 'undo' | 'redo'}
-  | {type: 'started'; job: Job}
-  | {type: 'settled'; job: Job; result: EditResult; splitId: symbol}
+type Event<Edit> =
+  | {type: 'save'; entry: Entry<Edit>}
+  | {type: 'replay'; direction: 'undo' | 'redo'; item: Redo<Edit>}
+  | {type: 'started'; job: Job<Edit>}
+  | {type: 'settled'; job: Job<Edit>; result: EditResult<Edit>; splitId: symbol}
   | {type: 'recovered'; issues: WriteIssue[]}
   | {type: 'clearIssues'};
 
-interface Adapter {
-  persist(edit: Edit, kind: EditKind): Promise<EditResult>;
+interface Adapter<Edit> {
+  persist(edit: Edit, kind: EditKind): Promise<EditResult<Edit>>;
   recover(edit: Edit): Promise<WriteIssue[]>;
 }
 
-const idle: Phase = {kind: 'idle'};
-const initialState: State = {
-  phase: idle,
-  queued: [],
-  history: {undo: [], redo: []},
-  issues: [],
-};
-
-function pendingJobs(phase: Phase, queued: Job[]) {
+const idle = {kind: 'idle'} as const;
+function pendingJobs<Edit>(phase: Phase<Edit>, queued: Array<Job<Edit>>) {
   return phase.kind === 'writing' ? [phase.job, ...queued] : queued;
 }
 
-function isDraft(item: Redo): item is Save {
+export function pendingEdits<Edit>({phase, queued}: State<Edit>) {
+  return pendingJobs(phase, queued).map(({kind, entry: {id, edit}}) => ({
+    kind,
+    id,
+    edit,
+  }));
+}
+
+function isDraft<Edit>(item: Redo<Edit>): item is Save<Edit> {
   return item.kind === 'save';
 }
 
-function moveEntry(
-  {undo, redo}: History,
-  {kind, entry}: Job,
+function moveEntry<Edit>(
+  {undo, redo}: History<Edit>,
+  {kind, entry}: Job<Edit>,
   moved = entry,
-  remaining?: Entry,
-): History {
+  remaining?: Entry<Edit>,
+): History<Edit> {
   if (kind === 'undo') {
     return {
       undo: undo.flatMap(item =>
@@ -98,13 +95,16 @@ function moveEntry(
   };
 }
 
-function recordSave({undo, redo}: History, entry: Entry): History {
+function recordSave<Edit>(
+  {undo, redo}: History<Edit>,
+  entry: Entry<Edit>,
+): History<Edit> {
   return {undo: [...undo, entry], redo: redo.filter(isDraft)};
 }
 
 // Reduce the same intents for the optimistic UI and for the history confirmed
 // by receipts. Canceling a pending intent removes its projected effects.
-export function projectedHistory({phase, queued, history}: State) {
+export function projectedHistory<Edit>({phase, queued, history}: State<Edit>) {
   return pendingJobs(phase, queued).reduce(
     (current, job) =>
       job.kind === 'save' ? recordSave(current, job.entry) : moveEntry(current, job),
@@ -112,32 +112,11 @@ export function projectedHistory({phase, queued, history}: State) {
   );
 }
 
-export function projectRows(phase: Phase, queued: Job[], rows: Row[]) {
-  const jobs = pendingJobs(phase, queued);
-  if (!jobs.length) {
-    return rows;
-  }
-
-  const updates = Map.groupBy(
-    jobs.flatMap(({kind, entry}) =>
-      entry.edit.changes.map(change => editUpdate(change, kind)),
-    ),
-    ({id}) => id,
-  );
-
-  return rows.map(
-    row =>
-      updates.get(row.id)?.reduce(
-        (current, update) => ({
-          ...current,
-          ...resolvePatch(update, current),
-        }),
-        row,
-      ) ?? row,
-  );
-}
-
-function queueReplay(state: State, direction: 'undo' | 'redo'): State {
+function queueReplay<Edit>(
+  state: State<Edit>,
+  direction: 'undo' | 'redo',
+  item: Redo<Edit>,
+): State<Edit> {
   const {history, queued} = state;
   const tail = queued.at(-1);
   if (direction === 'undo' && tail?.kind === 'save') {
@@ -148,31 +127,27 @@ function queueReplay(state: State, direction: 'undo' | 'redo'): State {
     };
   }
 
-  const entry = projectedHistory(state)[direction].at(-1);
-  if (!entry) {
-    return state;
-  }
-  if (isDraft(entry)) {
+  if (isDraft(item)) {
     return {
       ...state,
-      history: {...history, redo: history.redo.filter(item => item !== entry)},
-      queued: [...queued, entry],
+      history: {...history, redo: history.redo.filter(draft => draft !== item)},
+      queued: [...queued, item],
     };
   }
   if (
     tail &&
     tail.kind !== 'save' &&
     tail.kind !== direction &&
-    tail.entry.id === entry.id
+    tail.entry.id === item.id
   ) {
     return {...state, queued: queued.slice(0, -1)};
   }
-  return {...state, queued: [...queued, {kind: direction, entry}]};
+  return {...state, queued: [...queued, {kind: direction, entry: item}]};
 }
 
-function applyResult(
-  {history, queued}: State,
-  {job, result: {applied, remaining}, splitId}: Extract<Event, {type: 'settled'}>,
+function applyResult<Edit>(
+  {history, queued}: State<Edit>,
+  {job, result: {applied, remaining}, splitId}: Extract<Event<Edit>, {type: 'settled'}>,
 ) {
   const {entry} = job;
   if (!applied) {
@@ -183,7 +158,11 @@ function applyResult(
     };
   }
 
-  const confirmed = {...entry, edit: applied};
+  const confirmed = {
+    ...entry,
+    id: job.kind !== 'save' && remaining ? splitId : entry.id,
+    edit: applied,
+  };
   const updatedQueue = queued.map(item =>
     item.entry.id === entry.id ? {...item, entry: confirmed} : item,
   );
@@ -193,17 +172,15 @@ function applyResult(
 
   const unfinished = remaining && {...entry, edit: remaining};
   return {
-    history: moveEntry(
-      history,
-      job,
-      unfinished ? {...confirmed, id: splitId} : confirmed,
-      unfinished,
-    ),
+    history: moveEntry(history, job, confirmed, unfinished),
     queued: updatedQueue,
   };
 }
 
-function transition(state: State, event: Event): State {
+function transition<Edit extends {label: string}>(
+  state: State<Edit>,
+  event: Event<Edit>,
+): State<Edit> {
   switch (event.type) {
     case 'save':
       return {
@@ -212,7 +189,7 @@ function transition(state: State, event: Event): State {
         history: {...state.history, redo: []},
       };
     case 'replay':
-      return queueReplay(state, event.direction);
+      return queueReplay(state, event.direction, event.item);
     case 'started':
       return {
         ...state,
@@ -258,11 +235,16 @@ function transition(state: State, event: Event): State {
   }
 }
 
-export function createEditQueue(adapter: Adapter) {
-  let state = initialState;
+export function createEditQueue<Edit extends {label: string}>(adapter: Adapter<Edit>) {
+  let state: State<Edit> = {
+    phase: idle,
+    queued: [],
+    history: {undo: [], redo: []},
+    issues: [],
+  };
   const listeners = new Set<() => void>();
 
-  function dispatch(event: Event) {
+  function dispatch(event: Event<Edit>) {
     const next = transition(state, event);
     if (next !== state) {
       state = next;
@@ -280,7 +262,7 @@ export function createEditQueue(adapter: Adapter) {
 
       const result = await adapter
         .persist(edit, job.kind)
-        .catch((error: unknown): EditResult => ({
+        .catch((error: unknown): EditResult<Edit> => ({
           issues: [{kind: 'unexpectedFailure', error}],
         }));
       dispatch({type: 'settled', job, result, splitId: Symbol()});
@@ -302,14 +284,19 @@ export function createEditQueue(adapter: Adapter) {
       };
     },
     save(edit: Edit) {
-      if (edit.changes.length) {
-        dispatch({type: 'save', entry: {kind: 'edit', id: Symbol(), edit}});
-        void drain();
-      }
+      dispatch({type: 'save', entry: {kind: 'edit', id: Symbol(), edit}});
+      void drain();
     },
     replay(direction: 'undo' | 'redo') {
-      dispatch({type: 'replay', direction});
+      const item = projectedHistory(state)[direction].at(-1);
+      if (!item) {
+        return;
+      }
+
+      dispatch({type: 'replay', direction, item});
       void drain();
+      const entry = isDraft(item) ? item.entry : item;
+      return entry.edit;
     },
     clearIssues: () => dispatch({type: 'clearIssues'}),
   };
