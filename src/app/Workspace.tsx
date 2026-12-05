@@ -25,7 +25,7 @@ import {useWorkspaceSurfaces, workspaceEditors} from './useWorkspaceSurfaces';
 import {WorkspaceOverlays} from './WorkspaceOverlays';
 import {workspaceModal} from './workspacePalette';
 
-function WorkspaceStatus({data}: {data: WorkspaceData}) {
+function WorkspaceStatus({data, undo}: {data: WorkspaceData; undo: () => void}) {
   const {edits, load, view} = data;
 
   return (
@@ -39,7 +39,7 @@ function WorkspaceStatus({data}: {data: WorkspaceData}) {
               : transactionCountLabel(view.visible.length)}
         </span>
         {edits.canUndo && (
-          <button type="button" onClick={() => edits.replay('undo')}>
+          <button type="button" onClick={undo}>
             Undo
           </button>
         )}
@@ -289,7 +289,7 @@ export function Workspace({
             metadata={metadata}
             loading={load.isPending}
           />
-          <WorkspaceStatus data={data} />
+          <WorkspaceStatus data={data} undo={editors.undo} />
         </section>
         <Budget
           session={session}
