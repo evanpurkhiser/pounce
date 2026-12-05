@@ -108,7 +108,9 @@ export const accountKey = (row: Row) =>
       : 'cash';
 
 export const isGroupPreview = (row: Row) => row.id < 0;
-export const canEditRow = (row: Row) => !isGroupPreview(row);
+
+export const canEditRow = (row: Row) =>
+  !isGroupPreview(row) || row.groupRef !== undefined;
 
 export const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
