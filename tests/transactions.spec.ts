@@ -71,7 +71,7 @@ test('keyboard range shrinks to its anchor, reverses, and honors filtered select
   await expect(selection(page)).toHaveCount(11);
 
   await page.getByRole('button', {name: 'Commands'}).click();
-  await dialog(page).getByRole('combobox').fill('filter resturaunts');
+  await dialog(page).getByRole('combobox').fill('filter dinng out');
   const diningOutMarker = dialog(page)
     .getByRole('option', {name: 'Filter › Category › Food › Dining out'})
     .locator('svg.lucide-square');
@@ -138,11 +138,11 @@ test('one selected row opens a searchable category dropdown at its cell', async 
   await test.step('Search and save through the cell button', async () => {
     await category.getByRole('button').click();
     await expect(search).toBeFocused();
-    for (const prefix of ['re', 'res']) {
+    for (const prefix of ['di', 'din']) {
       await search.fill(prefix);
       await expect(picker.getByRole('option')).toHaveText(['Dining out']);
     }
-    await search.fill('resturaunts');
+    await search.fill('dinng out');
     await page.keyboard.press('Enter');
     await expect(picker).toBeHidden();
     await expect(category).toHaveText('Dining out');
@@ -432,7 +432,7 @@ test('bulk category replaces mixed values with one choice and supports undo and 
   await expect(
     dialog(page).getByRole('option', {name: /Groceries.*1 of 2/}),
   ).toBeVisible();
-  await pickCategory(page, 'resturaunts');
+  await pickCategory(page, 'dinng out');
   await expect(row(page, 1)).toContainText('Dining out');
   await expect(row(page, 2)).toContainText('Dining out');
   await expect(row(page, 2)).toBeFocused();
@@ -1488,7 +1488,8 @@ test('category pickers show groups and pin selected entries at opening', async (
   await expect(dialog(page).getByRole('option').first()).toHaveAccessibleName(
     'Groceries',
   );
-  await expect(food.getByRole('option', {name: 'Dining out', exact: true})).toBeVisible();
+  await dialog(page).getByRole('combobox').fill('Food');
+  await expect(food.getByRole('option')).toHaveText(['Groceries', 'Dining out']);
   await expect(triggerErrors).toEqual([]);
 });
 

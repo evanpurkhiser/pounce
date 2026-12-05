@@ -160,7 +160,7 @@ In Command K, `Category` can find **Filter › Category**.
 Open **Filter** with `F` to search values directly,
 such as `Groceries` for **Category › Food › Groceries**.
 A named prefix moves the search scope,
-so `filter resturaunts` can find **Filter › Category › Food › Dining out** from
+so `filter dinng out` can find **Filter › Category › Food › Dining out** from
 Command K. In Command K, `Payee` can find **Sort by › Payee**, with **A to Z**
 on the right.
 Type `sort by payee` to search within **Sort by**.
@@ -169,14 +169,11 @@ In filter results, Enter applies one value and closes the palette.
 **⌘Enter** or **Ctrl+Enter** toggles a value for a multi-value filter
 and keeps the search open.
 
-The palette and searchable pickers share fuzzy matching and ranking for names
-and aliases.
-Typing `resturaunts` in a category picker should find **Dining out** under
-**Food** through the same `restaurants` alias as the palette.
+The palette and searchable pickers share fuzzy matching and ranking.
+A category picker searches category names and their parent names.
+Typing `dinng out` finds **Dining out** under **Food**.
 The palette also matches the command path and decides
 when to surface nested choices.
-A picker searches the field’s choices,
-including parent category names on category choices.
 Category and tag editors pin the choices associated with the target rows
 when opened and keep that order as choices change.
 

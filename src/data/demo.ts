@@ -34,7 +34,7 @@ export function demoSource(): DataSource {
         id: '1',
         label: 'Dining out',
         groupLabel: 'Food',
-        aliases: ['restaurants', 'eating out', 'Food'],
+        aliases: ['Food'],
       },
       {id: '2', label: 'Groceries', groupLabel: 'Food', aliases: ['Food']},
       {id: '3', label: 'Shopping'},

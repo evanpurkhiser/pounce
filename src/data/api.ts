@@ -134,11 +134,7 @@ export interface DataSource {
   update(items: Array<Update & {addTags?: number[]}>): Promise<Row[]>;
 }
 
-const categoryAliases: Record<string, string[]> = {
-  'dining out': ['restaurants', 'eating out'],
-  restaurants: ['dining out', 'eating out'],
-};
-export const uncategorized = {id: '0', label: 'Uncategorized', aliases: ['no category']};
+export const uncategorized = {id: '0', label: 'Uncategorized'};
 export const cash = {id: 'cash', label: 'Cash'};
 
 function tagColor(value?: string | null) {
@@ -185,10 +181,7 @@ export function liveSource(apiKey: string): DataSource {
         id: String(category.id),
         label: category.name,
         groupLabel,
-        aliases: [
-          ...(categoryAliases[category.name.toLowerCase()] ?? []),
-          ...(groupLabel ? [groupLabel] : []),
-        ],
+        aliases: groupLabel ? [groupLabel] : undefined,
       });
       return {
         currency: user.primary_currency,
