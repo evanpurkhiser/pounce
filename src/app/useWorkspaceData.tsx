@@ -29,6 +29,10 @@ export function useWorkspaceData(session: Session, range: Range) {
     () => edits.rows.filter(row => !row.is_pending),
     [edits.rows],
   );
+  const postedRowsById = useMemo(
+    () => new Map(postedRows.map(row => [row.id, row])),
+    [postedRows],
+  );
   const choices = useMemo(
     () => ({
       review: reviews,
@@ -56,6 +60,7 @@ export function useWorkspaceData(session: Session, range: Range) {
     refetchMetadata,
     load,
     edits,
+    postedRowsById,
     choices,
     lookUp,
     view,

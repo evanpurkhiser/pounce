@@ -117,7 +117,6 @@ export function Workspace({
 
   useWorkspaceShortcuts({data, surfaces, editors, month, go, toggleBudget});
   const modal = workspaceModal({
-    session,
     data,
     surfaces,
     editors,
