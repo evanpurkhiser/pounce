@@ -3,7 +3,7 @@ import {useMemo} from 'react';
 import {useLiveQuery} from '@tanstack/react-db';
 import {useQuery} from '@tanstack/react-query';
 
-import type {Range} from '../data/api';
+import {transactionRef, type Range} from '../data/api';
 import type {Session} from '../data/session';
 import {useEdits} from '../data/useEdits';
 import {useTransactionPages} from '../data/useTransactionPages';
@@ -29,8 +29,8 @@ export function useWorkspaceData(session: Session, range: Range) {
     () => edits.rows.filter(row => !row.is_pending),
     [edits.rows],
   );
-  const postedRowsById = useMemo(
-    () => new Map(postedRows.map(row => [row.id, row])),
+  const postedRowsByRef = useMemo(
+    () => new Map(postedRows.map(row => [transactionRef(row), row])),
     [postedRows],
   );
   const choices = useMemo(
@@ -60,7 +60,7 @@ export function useWorkspaceData(session: Session, range: Range) {
     refetchMetadata,
     load,
     edits,
-    postedRowsById,
+    postedRowsByRef,
     choices,
     lookUp,
     view,

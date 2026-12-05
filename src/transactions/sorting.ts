@@ -119,12 +119,16 @@ export function sortTransactions(
     compare: (a: Value, b: Value) => number,
   ) {
     return rows
-      .map(row => ({row, value: valueOf(row)}))
+      .map(row => ({
+        row,
+        value: valueOf(row),
+        orderId: row.orderId ?? row.id,
+      }))
       .sort(
         (a, b) =>
           sign * compare(a.value, b.value) ||
           b.row.date.localeCompare(a.row.date) ||
-          b.row.id - a.row.id,
+          b.orderId - a.orderId,
       )
       .map(item => item.row);
   }
