@@ -2,7 +2,11 @@ import {expect, test} from '@playwright/test';
 
 import {existingGroupRef, transactionRef, type Row} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
-import {groupIntent, planMembership} from '../src/data/groupMembership';
+import {
+  canChangeGroupMembership,
+  groupIntent,
+  planMembership,
+} from '../src/data/groupMembership';
 import {projectGroupRows} from '../src/data/groupProjection';
 
 test('group projection uses the same membership and details as the write plan', async () => {
@@ -60,4 +64,17 @@ test('undo previews only when the source or target membership matches', async ()
     second.id,
   ]);
   expect(projectGroupRows([first, second], edit, 'undo')).toEqual([first, second]);
+});
+
+test('a recurring group is ineligible for a membership change', async () => {
+  const demo = demoSource();
+  const [first, second] = await Promise.all([demo.get(1), demo.get(2)]);
+  const group: Row = {
+    ...first,
+    id: 1000,
+    is_group_parent: true,
+    children: [first, second],
+  };
+  expect(canChangeGroupMembership(group)).toBe(true);
+  expect(canChangeGroupMembership({...group, recurring_id: 7})).toBe(false);
 });
