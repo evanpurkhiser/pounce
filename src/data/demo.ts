@@ -122,6 +122,7 @@ export function demoSource(): DataSource {
         })),
       };
     },
+    planUpdates: items => (items.length ? [items] : []),
     async update(items) {
       const changes = new Map(items.map(item => [item.id, item.patch]));
       rows = rows.map(row =>

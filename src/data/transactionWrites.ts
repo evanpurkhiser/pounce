@@ -1,5 +1,4 @@
 import {
-  isSplitOrGrouped,
   listTransactions,
   monthRange,
   type DataSource,
@@ -170,12 +169,7 @@ export function createTransactionWriter(source: DataSource, rows: ConfirmedRows)
   }
 
   async function send(updates: PreparedUpdate[], receipt: WriteReceipt) {
-    // Lunch Money requires individual writes for split and grouped rows.
-    const batches = Map.groupBy(updates, ({id, original}, index) =>
-      isSplitOrGrouped(original) ? id : `bulk:${Math.floor(index / 500)}`,
-    );
-
-    for (const batch of batches.values()) {
+    for (const batch of source.planUpdates(updates)) {
       let confirmed: Row[];
       try {
         confirmed = await source.update(
