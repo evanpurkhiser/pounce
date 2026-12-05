@@ -11,6 +11,7 @@ import {
 import {Budget} from '../budget/Budget';
 import {currentMonth, monthLabel, monthRange, shiftMonth, type Range} from '../data/api';
 import {message, type Session} from '../data/session';
+import {TransactionEditor} from '../editors/TransactionEditor';
 import {Grid} from '../transactions/Grid';
 import {transactionCountLabel} from '../transactions/transactionActions';
 import {KeyboardShortcut} from '../ui/KeyboardShortcut';
@@ -88,13 +89,14 @@ export function Workspace({
     grid,
     suspended,
     inlineEditor,
-    cellEditorHandle,
+    cellEditor,
+    editorRow,
     commandButton,
     setSurface,
     open,
     close,
   } = surfaces;
-  const {showEditor, finishInline} = editors;
+  const {showEditor, finishInline, closeCellEditor, changeRows} = editors;
   const {selectedRows} = grid;
 
   function go(next: string) {
@@ -254,7 +256,27 @@ export function Workspace({
             onSort={view.setSort}
             interaction={grid}
             open={(field, row) => showEditor(field, [row])}
-            cellEditorHandle={cellEditorHandle}
+            closeCellEditor={closeCellEditor}
+            cellEditor={
+              cellEditor &&
+              editorRow && {
+                ...cellEditor,
+                content: (
+                  <TransactionEditor
+                    key={cellEditor.field + cellEditor.id}
+                    field={cellEditor.field}
+                    rows={[editorRow]}
+                    metadata={metadata}
+                    payees={data.payees}
+                    close={() => closeCellEditor(true)}
+                    save={(label, patch) => {
+                      closeCellEditor(true);
+                      changeRows(label, [editorRow], patch);
+                    }}
+                  />
+                ),
+              }
+            }
             inlineEditor={
               inlineEditor && {
                 ...inlineEditor,
@@ -276,12 +298,7 @@ export function Workspace({
           hidden={!budgetOpen}
         />
       </main>
-      <WorkspaceOverlays
-        data={data}
-        surfaces={surfaces}
-        editors={editors}
-        modal={modal}
-      />
+      <WorkspaceOverlays surfaces={surfaces} modal={modal} />
     </>
   );
 }

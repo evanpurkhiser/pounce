@@ -180,6 +180,28 @@ test('date and tags open at their cells for a single row', async ({page}) => {
   }
 });
 
+test('switching cell editors restores focus to the latest trigger row', async ({
+  page,
+}) => {
+  await ready(page);
+  const first = row(page, 1);
+  const second = row(page, 2);
+  const category = first.locator('[data-editor-cell=category]').getByRole('button');
+  const tags = second.locator('[data-editor-cell=tags]').getByRole('button');
+
+  await category.click();
+  await expect(category).toHaveAttribute('aria-expanded', 'true');
+  await tags.click();
+  const tagPicker = page.getByRole('dialog', {name: 'Set tags', exact: true});
+  await expect(tagPicker.getByRole('combobox', {name: 'Search tags'})).toBeFocused();
+  await expect(category).toHaveAttribute('aria-expanded', 'false');
+  await expect(tags).toHaveAttribute('aria-expanded', 'true');
+
+  await page.keyboard.press('Escape');
+  await expect(tagPicker).toBeHidden();
+  await expect(second).toBeFocused();
+});
+
 test('editable cells and selection respond to clicks in the cell padding', async ({
   page,
 }) => {
