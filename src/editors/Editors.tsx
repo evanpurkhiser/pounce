@@ -25,6 +25,7 @@ import {Autocomplete} from '@base-ui/react/autocomplete';
 import {parseDate, type CalendarDate} from '@internationalized/date';
 
 import type {Choice, Range, Row, TagChoice} from '../data/api';
+import {categoryFromKey, categoryKey} from '../data/categories';
 import {TransactionTag} from '../transactions/TransactionTag';
 import {KeyboardShortcut} from '../ui/KeyboardShortcut';
 import {Picker, useInitialFocus} from '../ui/Palette';
@@ -338,12 +339,11 @@ export function CategoryPicker({
   apply: (category: number | null) => void;
 }) {
   const [initialCategories] = useState(
-    () => new Set(rows.map(row => String(row.category_id ?? 0))),
+    () => new Set(rows.map(row => categoryKey(row.category_id))),
   );
   const items = choices
-    .filter(choice => !choice.group)
     .map(choice => {
-      const count = rows.filter(row => String(row.category_id ?? 0) === choice.id).length;
+      const count = rows.filter(row => categoryKey(row.category_id) === choice.id).length;
       return {
         ...choice,
         mark:
@@ -363,7 +363,7 @@ export function CategoryPicker({
     <Picker
       title="Search categories"
       items={items}
-      choose={id => apply(Number(id) || null)}
+      choose={id => apply(categoryFromKey(id))}
     />
   );
 }
