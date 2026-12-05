@@ -96,15 +96,41 @@ export async function listTransactions(
 }
 
 export interface DataSource {
+  /**
+   * Load category, tag, and account choices, along with currency and budget cadence.
+   */
   metadata(signal?: AbortSignal): Promise<Metadata>;
+
+  /**
+   * Read one page of transactions in the requested date range. Start at offset 0
+   * and use the returned nextOffset to continue until it is absent.
+   */
   transactionsPage(
     range: Range,
     offset: number,
     signal?: AbortSignal,
   ): Promise<TransactionPage>;
+
+  /**
+   * Fetch the current transaction by its server ID for readback or reconciliation.
+   */
   get(id: number): Promise<Row>;
+
+  /**
+   * Read budget totals and category occurrences for the requested date range.
+   */
   summary(range: Range, signal?: AbortSignal): Promise<Summary>;
+
+  /**
+   * Plan the ordered request batches locally. Use each update's original row to
+   * determine whether it can be sent in a batch or needs an individual request.
+   */
   planUpdates<T extends {original: Row}>(items: T[]): T[][];
+
+  /**
+   * Send one planned batch and return the rows confirmed by the source.
+   * The live adapter uses addTags to append tags to the current set.
+   */
   update(items: Array<Update & {addTags?: number[]}>): Promise<Row[]>;
 }
 
