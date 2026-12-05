@@ -24,7 +24,14 @@ import {
 } from '@tanstack/react-table';
 import {Check, Group, Repeat2, Split} from 'lucide-react';
 
-import {isGroupPreview, money, type Metadata, type Row} from '../data/api';
+import {
+  canEditRow,
+  money,
+  transactionRef,
+  type Metadata,
+  type Row,
+  type TransactionRef,
+} from '../data/api';
 import {NoteEditor, PayeeEditor} from '../editors/Editors';
 import {CheckboxIcon} from '../ui/CheckboxIcon';
 import paletteStyles from '../ui/Palette.module.css';
@@ -53,7 +60,7 @@ import type {GridInteraction} from './useTransactionGrid';
 
 interface InlineEditor {
   field: InlineEditorField;
-  id: number;
+  id: TransactionRef;
   payees: string[];
   apply: (value: string) => void;
   cancel: () => void;
@@ -74,7 +81,12 @@ type GridProps = Omit<GridActions, 'toggleRow' | 'toggleAll'> & {
   rows: Row[];
   interaction: GridInteraction;
   inlineEditor?: InlineEditor;
-  cellEditor?: CellEditorTarget & {anchor: HTMLElement; content: ReactNode};
+  cellEditor?: {
+    id: TransactionRef;
+    field: CellEditorField;
+    anchor: HTMLElement;
+    content: ReactNode;
+  };
   closeCellEditor: (restoreRowFocus: boolean) => void;
   metadata?: Metadata;
   loading: boolean;
@@ -121,7 +133,7 @@ function cellClass(id: string) {
   }
 }
 
-function cellEditorTriggerId(field: CellEditorField, id: number) {
+function cellEditorTriggerId(field: CellEditorField, id: TransactionRef) {
   return `edit-${field}-${id}`;
 }
 
@@ -213,7 +225,7 @@ const TransactionTable = memo(function TransactionTable({
       data: rows,
       columns: columnDefs,
       features,
-      getRowId: row => String(row.id),
+      getRowId: row => String(transactionRef(row)),
       // The workspace computes the order shared by search, range selection, and the palette.
       manualSorting: true,
       enableSortingRemoval: false,
@@ -293,7 +305,9 @@ const TransactionTable = memo(function TransactionTable({
             actions={actions}
             metadata={metadata}
             editorTriggers={editorTriggers}
-            inlineEditor={inlineEditor?.id === row.original.id ? inlineEditor : undefined}
+            inlineEditor={
+              inlineEditor?.id === transactionRef(row.original) ? inlineEditor : undefined
+            }
           />
         ))}
         {!tableRows.length && (
@@ -507,7 +521,7 @@ const TransactionRow = memo(function TransactionRow({
     const content =
       typeof value === 'string' ? <span title={value || undefined}>{value}</span> : value;
 
-    if (isGroupPreview(transaction)) {
+    if (!canEditRow(transaction)) {
       return <span className={styles.cellContent}>{content}</span>;
     }
 
@@ -519,7 +533,7 @@ const TransactionRow = memo(function TransactionRow({
               editorTriggers.set(element, {id, field});
             }
           }}
-          id={cellEditorTriggerId(field, id)}
+          id={cellEditorTriggerId(field, transactionRef(transaction))}
           className={`${styles.cellContent} ${styles.cellAction}`}
           data-grid-control
           tabIndex={-1}

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 import {isGroupPreview, type Choice, type Row} from '../data/api';
-import {canGroupSelection, type GroupEdit} from '../data/transactionGroups';
+import {canGroupSelection, groupIntent, type GroupEdit} from '../data/groupMembership';
 import type {CommandItem} from '../ui/commandSearch';
 import {shortcuts} from '../ui/shortcuts';
 
@@ -241,7 +241,6 @@ export function groupCommands(
       shortcut: shortcuts[kind],
       label,
       icon,
-      invoke: () =>
-        save({label: completion, group: {kind, ids: targets.map(row => row.id)}}),
+      invoke: () => save({label: completion, group: groupIntent(kind, targets)}),
     }));
 }

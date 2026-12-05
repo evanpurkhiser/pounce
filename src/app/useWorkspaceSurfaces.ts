@@ -1,8 +1,8 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 
-import {isGroupPreview, type Row} from '../data/api';
+import {canEditRow, transactionRef, type Row, type TransactionRef} from '../data/api';
 import {draftChange} from '../data/editChanges';
-import type {GroupEdit} from '../data/transactionGroups';
+import type {GroupEdit} from '../data/groupMembership';
 import type {RowPatch} from '../editors/TransactionEditor';
 import {selectionKey} from '../transactions/selection';
 import {
@@ -31,23 +31,23 @@ export type Overlay =
         | 'connect';
     }
   | {kind: 'facet'; facet: MultiValueFacet}
-  | {kind: 'edit'; field: Field; ids: number[]};
+  | {kind: 'edit'; field: Field; ids: TransactionRef[]};
 
 type WorkspaceSurface =
   | {
       kind: 'palette';
       overlay: Overlay;
-      origin: {element: HTMLElement | null; rowId?: number};
+      origin: {element: HTMLElement | null; target?: TransactionRef};
     }
-  | {kind: 'inline'; id: number; field: InlineEditorField}
-  | {kind: 'cell'; id: number; field: CellEditorField; anchor: HTMLElement};
+  | {kind: 'inline'; id: TransactionRef; field: InlineEditorField}
+  | {kind: 'cell'; id: TransactionRef; field: CellEditorField; anchor: HTMLElement};
 
 function workspaceRowEditors(surface: WorkspaceSurface | undefined, rows: Row[]) {
   if (!surface || surface.kind === 'palette') {
     return {};
   }
 
-  const editorRow = rows.find(row => row.id === surface.id);
+  const editorRow = rows.find(row => transactionRef(row) === surface.id);
   return {
     rowEditor: surface,
     editorRow,
@@ -107,7 +107,7 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     }
 
     return (
-      grid.rowElement(origin?.rowId) ??
+      grid.rowElement(visible.find(row => transactionRef(row) === origin?.target)?.id) ??
       grid.rowElement(grid.active) ??
       commandButton.current
     );
@@ -115,10 +115,11 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
 
   function open(next: Overlay) {
     restorePaletteOrigin.current = true;
+    const focused = grid.focusedTransaction();
     const origin = palette?.origin ?? {
       element:
         document.activeElement instanceof HTMLElement ? document.activeElement : null,
-      rowId: grid.focusedTransaction()?.id,
+      target: focused && transactionRef(focused),
     };
     setSurface({kind: 'palette', overlay: next, origin});
   }
@@ -186,25 +187,27 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
   }
 
   function showEditor(field: Field, candidates: Row[]) {
-    const rows = candidates.filter(row => !isGroupPreview(row));
+    const rows = candidates.filter(canEditRow);
     if (!rows.length) {
       return;
     }
 
     if (rows.length === 1 && !palette) {
-      const [{id}] = rows;
+      const [row] = rows;
+      const {id} = row;
+      const target = transactionRef(row);
       const anchor = grid.revealEditorCell(id, field);
       if (anchor) {
         setSurface(
           isCellEditorField(field)
-            ? {kind: 'cell', id, field, anchor}
-            : {kind: 'inline', id, field},
+            ? {kind: 'cell', id: target, field, anchor}
+            : {kind: 'inline', id: target, field},
         );
         return;
       }
     }
 
-    open({kind: 'edit', field, ids: rows.map(row => row.id)});
+    open({kind: 'edit', field, ids: rows.map(transactionRef)});
   }
 
   function closeCellEditor(restoreRowFocus: boolean) {
@@ -257,14 +260,8 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
       dismiss(!grouping);
     }
 
-    if (grouping) {
-      const ids = new Set(group.ids);
-      const members = view.visible
-        .filter(row => ids.has(row.id))
-        .flatMap(row =>
-          row.is_group_parent ? (row.children?.map(child => child.id) ?? []) : [row.id],
-        );
-      grid.focusGroup(members);
+    if (grouping && group.output) {
+      grid.focusGroup(group.output.ref);
     }
     edits.save({
       ...edit,

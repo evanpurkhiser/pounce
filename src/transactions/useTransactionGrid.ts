@@ -10,8 +10,14 @@ import {
   type RefObject,
 } from 'react';
 
-import {money, type Metadata, type Row} from '../data/api';
-import {groupPreviewId, hasGroupMembers} from '../data/groupProjection';
+import {
+  money,
+  transactionRef,
+  type Metadata,
+  type Row,
+  type TransactionRef,
+} from '../data/api';
+import {groupPreviewId} from '../data/groupProjection';
 
 import {
   emptySelection,
@@ -228,8 +234,8 @@ function useGridFocus(
   const [hasFocus, setHasFocus] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const tabStop = useRef<HTMLElement | null>(null);
-  const rowToRestore = useRef<number>(undefined);
-  const groupToFocus = useRef<number[]>(undefined);
+  const rowToRestore = useRef<TransactionRef>(undefined);
+  const groupToFocus = useRef<TransactionRef>(undefined);
   const focusVersion = useRef(0);
   const previousOrder = useRef<number[]>([]);
   const rowElement = useCallback(
@@ -323,16 +329,17 @@ function useGridFocus(
     }
 
     rowToRestore.current = undefined;
-    focusTarget(rowElement(id) ?? fallback.current);
-  }, [suspended, fallback, rowElement]);
+    const row = rows.find(row => transactionRef(row) === id);
+    focusTarget(rowElement(row?.id) ?? fallback.current);
+  }, [suspended, fallback, rowElement, rows]);
 
   useLayoutEffect(() => {
-    const ids = groupToFocus.current;
-    if (suspended || !ids) {
+    const target = groupToFocus.current;
+    if (suspended || !target) {
       return;
     }
 
-    const group = rows.find(row => hasGroupMembers(row, ids));
+    const group = rows.find(row => transactionRef(row) === target);
     if (group || !saving) {
       groupToFocus.current = undefined;
     }
@@ -375,10 +382,10 @@ function useGridFocus(
     ref,
     rowElement,
     revealEditorCell,
-    focusGroup: (ids: number[]) => {
-      groupToFocus.current = ids;
+    focusGroup: (target: TransactionRef) => {
+      groupToFocus.current = target;
     },
-    restoreRowFocus: (id: number) => {
+    restoreRowFocus: (id: TransactionRef) => {
       rowToRestore.current = id;
     },
     tableElement,

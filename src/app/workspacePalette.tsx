@@ -2,7 +2,8 @@ import {useState} from 'react';
 
 import {
   currentMonth,
-  isGroupPreview,
+  canEditRow,
+  transactionRef,
   monthLabel,
   shiftMonth,
   type Range,
@@ -49,7 +50,7 @@ export function workspaceModal({
   live: boolean;
   connect: (token?: string) => void;
 }) {
-  const {metadata, choices, load, edits, view, payees, postedRowsById} = data;
+  const {metadata, choices, load, edits, view, payees, postedRowsByRef} = data;
   const {filters, search, gridSort, visible} = view;
   const {palette, overlay, grid, open, close} = surfaces;
   const {focusedRow, selectedRows} = grid;
@@ -60,7 +61,7 @@ export function workspaceModal({
   const overlayTargets =
     overlay.kind === 'edit'
       ? overlay.ids.flatMap(id => {
-          const row = postedRowsById.get(id);
+          const row = postedRowsByRef.get(id);
           return row ? [row] : [];
         })
       : [];
@@ -104,14 +105,14 @@ export function workspaceModal({
       return selectedRows;
     }
     return palette
-      ? visible.filter(row => row.id === palette.origin.rowId)
+      ? visible.filter(row => transactionRef(row) === palette.origin.target)
       : focusedRow
         ? [focusedRow]
         : [];
   }
 
   const actionRows = commandTargets();
-  const editableRows = actionRows.filter(row => !isGroupPreview(row));
+  const editableRows = actionRows.filter(canEditRow);
   const commandItems = !load.isPending
     ? [
         ...transactionCommands(

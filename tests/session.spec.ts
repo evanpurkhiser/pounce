@@ -580,3 +580,65 @@ for (const refreshSucceeds of [true, false]) {
     ]);
   });
 }
+
+test('a field edit on an existing group can be undone after ungroup and undo', async () => {
+  const {source, session, page, range, signal} = await loadSession();
+  const [first, second] = page.rows;
+  const existing = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Existing group',
+    notes: 'Original note',
+  });
+  expect(session.applyPages(range, [await session.loadPage(range, 0, signal)])).toBe(
+    true,
+  );
+  const cached = session.rows.get(existing.id)!;
+
+  session.edits.save({
+    label: 'Changed note',
+    changes: [draftChange(cached, {notes: 'Edited note'})!],
+  });
+  await expectSaved(session);
+  session.edits.save({
+    label: 'Ungrouped transactions',
+    group: {kind: 'ungroup', ids: [existing.id]},
+  });
+  await expectSaved(session);
+  session.edits.replay('undo');
+  await expectSaved(session);
+  const restored = [...session.rows.values()].find(row => row.is_group_parent)!;
+  expect(restored.id).not.toBe(existing.id);
+  expect(restored.notes).toBe('Edited note');
+
+  session.edits.replay('undo');
+  const state = await settled(session);
+  expect(state.issues).toEqual([]);
+  expect(session.rows.get(restored.id)?.notes).toBe('Original note');
+});
+
+test('membership changes are checked before ungrouping a selected group', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second, third] = page.rows;
+  const group = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Existing group',
+  });
+
+  session.edits.save({
+    label: 'Ungrouped transactions',
+    group: {
+      kind: 'ungroup',
+      ids: [group.id],
+      expectedParents: [{id: group.id, members: [first.id, third.id]}],
+    },
+  });
+  const state = await settled(session);
+  expect(state.issues[0]).toMatchObject({
+    kind: 'unexpectedFailure',
+    error: {message: expect.stringContaining('group membership changed')},
+  });
+  expect(await source.get(group.id)).toEqual(group);
+  expect(state.history.undo).toHaveLength(0);
+});

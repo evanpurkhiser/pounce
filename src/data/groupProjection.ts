@@ -1,37 +1,22 @@
-import type {Group, Row} from './api';
+import type {Row} from './api';
 import type {EditKind} from './editChanges';
-import {canGroupSelection, groupTarget, type GroupEdit} from './transactionGroups';
+import {planMembership, hasGroupMembers, type GroupEdit} from './groupMembership';
 
 type GroupIntent = Exclude<GroupEdit['group'], {kind: 'membership'}>;
 type GroupChange = Extract<GroupEdit['group'], {kind: 'membership'}>;
+type GroupSnapshot = GroupChange['after'][number];
 interface Layout {
   parents: Row[];
   members: Row[];
-  target: Group[];
+  target: GroupSnapshot[];
 }
 
-function intentLayout(rows: Row[], {kind, ids}: GroupIntent): Layout | undefined {
+function intentLayout(rows: Row[], intent: GroupIntent): Layout | undefined {
   const byId = new Map(rows.map(row => [row.id, row]));
-  const selected = ids.flatMap(id => byId.get(id) ?? []);
-  if (
-    selected.length !== ids.length ||
-    (kind === 'group' && !canGroupSelection(selected))
-  ) {
-    return undefined;
-  }
-
+  const selected = intent.ids.flatMap(id => byId.get(id) ?? []);
   const parents = selected.filter(row => row.is_group_parent);
-  if (parents.some(row => !row.children?.length || row.status === 'delete_pending')) {
-    return undefined;
-  }
-
-  const grouped = parents.flatMap(row => row.children ?? []);
-  if (kind === 'ungroup') {
-    return {parents, members: grouped, target: []};
-  }
-
-  const members = [...grouped, ...selected.filter(row => !row.is_group_parent)];
-  return {parents, members, target: [groupTarget(members, parents[0])]};
+  const members = parents.flatMap(row => row.children ?? []);
+  return planMembership(intent, selected, {parents, members});
 }
 
 function replayLayout(
@@ -58,21 +43,13 @@ function replayLayout(
   return {parents, members, target: kind === 'undo' ? before : after};
 }
 
-export function hasGroupMembers(row: Row, ids: number[]) {
-  return (
-    row.is_group_parent &&
-    row.children?.length === ids.length &&
-    row.children.every(child => ids.includes(child.id))
-  );
-}
-
 // A member belongs to only one group, so its smallest ID identifies the preview.
 export function groupPreviewId(ids: number[]) {
   return -ids.reduce((smallest, member) => Math.min(smallest, member));
 }
 
 function previewParent(
-  group: Group,
+  group: GroupSnapshot,
   parents: Row[],
   members: Map<number, Row>,
   baseCurrency?: Row['currency'],
@@ -80,7 +57,7 @@ function previewParent(
   // Keep the real row once Lunch Money has confirmed this membership.
   const existing = parents.find(row => hasGroupMembers(row, group.ids));
   if (existing) {
-    return existing;
+    return group.ref ? {...existing, groupRef: group.ref} : existing;
   }
 
   const children = group.ids.flatMap(id => members.get(id) ?? []);
@@ -98,6 +75,7 @@ function previewParent(
   const id = groupPreviewId(group.ids);
   return {
     id,
+    groupRef: group.ref,
     date: group.date,
     payee: group.payee,
     category_id: group.category_id ?? null,
@@ -135,7 +113,13 @@ export function projectGroupRows(
       ? replayLayout(rows, edit, kind)
       : intentLayout(rows, edit);
   if (!layout) {
-    return rows;
+    // The cache can publish the confirmed group before its queue receipt settles.
+    const output = edit.kind === 'group' && edit.output;
+    return output
+      ? rows.map(row =>
+          hasGroupMembers(row, output.members) ? {...row, groupRef: output.ref} : row,
+        )
+      : rows;
   }
 
   const {parents, members, target} = layout;

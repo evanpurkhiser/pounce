@@ -1,32 +1,29 @@
-import {isGroupPreview, type DataSource, type Group, type Row} from './api';
-import {equalField, type EditKind, type WriteIssue} from './editChanges';
+import {existingGroupRef, type DataSource, type GroupRef, type Row} from './api';
+import type {EditKind, WriteIssue} from './editChanges';
+import {
+  canGroupTransaction,
+  describe,
+  hasGroupMembers,
+  membersOf,
+  parentIdsByMember,
+  planMembership,
+  sameGroup,
+  sameGroups,
+  type GroupChange,
+  type GroupEdit,
+  type GroupIntent,
+  type GroupSnapshot,
+  type GroupState,
+} from './groupMembership';
 
-interface GroupIntent {
-  kind: 'group' | 'ungroup';
-  ids: number[];
-}
-interface GroupChange {
-  kind: 'membership';
-  before: Group[];
-  after: Group[];
-}
-export interface GroupEdit {
-  label: string;
-  group: GroupIntent | GroupChange;
-  selection?: string[];
-}
-interface GroupState {
-  members: Row[];
-  parents: Row[];
-}
 interface GroupPlan {
   initial: GroupState;
-  before: Group[];
-  target: Group[];
+  before: GroupSnapshot[];
+  target: GroupSnapshot[];
 }
 interface GroupWrites {
   removing: Row[];
-  creating: Group[];
+  creating: GroupSnapshot[];
 }
 interface GroupWriteResult {
   parents: Row[];
@@ -36,75 +33,6 @@ interface GroupWriteOutcome {
   history: Row[];
   visible: GroupState;
   issues: WriteIssue[];
-}
-
-function canGroupTransaction(row: Row) {
-  return (
-    !row.is_split_parent &&
-    !row.is_group_parent &&
-    typeof row.group_parent_id !== 'number' &&
-    typeof row.recurring_id !== 'number' &&
-    !row.is_pending &&
-    row.status !== 'delete_pending'
-  );
-}
-
-export function canGroupSelection(rows: Row[]) {
-  return (
-    rows.length >= 2 &&
-    rows.every(
-      row => !isGroupPreview(row) && (row.is_group_parent || canGroupTransaction(row)),
-    )
-  );
-}
-
-function groupDetails(row: Row, ids: number[]): Group {
-  const {date, payee, category_id, notes, status, tag_ids} = row;
-  if (status === 'delete_pending') {
-    throw new Error(`Transaction #${row.id} has a pending deletion.`);
-  }
-
-  return {ids, date, payee, category_id, notes, status, tag_ids};
-}
-
-function membersOf(parent: Row) {
-  const ids = parent.children?.map(({id}) => id);
-  if (!parent.is_group_parent || !ids || ids.length < 2) {
-    throw new Error(
-      `Lunch Money did not return the members of transaction group #${parent.id}.`,
-    );
-  }
-
-  return ids;
-}
-
-function parentIdsByMember(parents: Row[]) {
-  return new Map(
-    parents.flatMap(parent => membersOf(parent).map(id => [id, parent.id] as const)),
-  );
-}
-
-function sameGroup(a: Group, b: Group) {
-  return (
-    a.ids.length === b.ids.length &&
-    a.ids.every(id => b.ids.includes(id)) &&
-    a.date === b.date &&
-    a.payee === b.payee &&
-    a.status === b.status &&
-    (a.category_id ?? null) === (b.category_id ?? null) &&
-    equalField('notes', a, b) &&
-    equalField('tag_ids', a, b)
-  );
-}
-
-function sameGroups(a: Group[], b: Group[]) {
-  return (
-    a.length === b.length && a.every(group => b.some(other => sameGroup(group, other)))
-  );
-}
-
-function describe(parents: Row[]) {
-  return parents.map(row => groupDetails(row, membersOf(row)));
 }
 
 async function readRows(source: DataSource, ids: number[]) {
@@ -135,30 +63,6 @@ async function readState(source: DataSource, ids: number[]): Promise<GroupState>
   return {members, parents};
 }
 
-function planGroup(members: Row[]): Group {
-  const latest = members.reduce((a, b) => (b.date > a.date ? b : a));
-  return {
-    ids: members.map(row => row.id),
-    date: latest.date,
-    payee: latest.payee,
-    category_id: members.every(row => row.category_id === latest.category_id)
-      ? latest.category_id
-      : null,
-    notes: null,
-    tag_ids: [],
-    status: members.every(row => row.status === 'reviewed') ? 'reviewed' : 'unreviewed',
-  };
-}
-
-export function groupTarget(members: Row[], parent?: Row): Group {
-  return parent
-    ? groupDetails(
-        parent,
-        members.map(row => row.id),
-      )
-    : planGroup(members);
-}
-
 async function readMembers(source: DataSource, parents: Row[]) {
   const parentByMember = parentIdsByMember(parents);
   const members = await readRows(source, [...parentByMember.keys()]);
@@ -171,29 +75,27 @@ async function readMembers(source: DataSource, parents: Row[]) {
 
 async function planIntent(
   source: DataSource,
-  {kind, ids}: GroupIntent,
+  intent: GroupIntent,
+  bindings: ReadonlyMap<number, GroupRef>,
 ): Promise<GroupPlan> {
-  const selected = await readRows(source, ids);
+  const selected = await readRows(source, intent.ids);
   const parents = selected.filter(row => row.is_group_parent);
-  if (kind === 'ungroup' && !parents.length) {
-    throw new Error('Select at least one transaction group.');
-  }
-
-  if (kind === 'group' && !canGroupSelection(selected)) {
-    throw new Error('Grouping requires at least two eligible transactions or groups.');
-  }
-
   const grouped = await readMembers(source, parents);
-  const before = describe(parents);
-  if (kind === 'ungroup') {
-    return {initial: {members: grouped, parents}, before, target: []};
+  const planned = planMembership(intent, selected, {parents, members: grouped});
+  if (!planned) {
+    throw new Error(
+      'The selected transactions or their group membership changed in Lunch Money.',
+    );
   }
 
-  const members = [...grouped, ...selected.filter(row => !row.is_group_parent)];
+  const before = describe(
+    parents,
+    row => bindings.get(row.id) ?? existingGroupRef(row.id),
+  );
   return {
-    initial: {members, parents},
+    initial: {members: planned.members, parents},
     before,
-    target: [groupTarget(members, parents[0])],
+    target: planned.target,
   };
 }
 
@@ -206,7 +108,10 @@ async function planReplay(
     kind === 'undo' ? [edit.after, edit.before] : [edit.before, edit.after];
   const ids = [...new Set([...expected, ...target].flatMap(group => group.ids))];
   const initial = await readState(source, ids);
-  const before = describe(initial.parents);
+  const before = describe(
+    initial.parents,
+    row => expected.find(group => hasGroupMembers(row, group.ids))?.ref,
+  );
   if (!sameGroups(before, expected)) {
     throw new Error('The transaction groups changed in Lunch Money.');
   }
@@ -241,7 +146,7 @@ function planWrites({initial, before, target}: GroupPlan): GroupWrites {
   return {removing, creating};
 }
 
-async function createGroup(source: DataSource, group: Group) {
+async function createGroup(source: DataSource, {ref: _ref, ...group}: GroupSnapshot) {
   const parent = await source.group(group);
   const confirmed = membersOf(parent);
   if (
@@ -313,8 +218,8 @@ async function reconcileWrite(
 
 function membershipChange(
   kind: EditKind,
-  from: Group[],
-  to: Group[],
+  from: GroupSnapshot[],
+  to: GroupSnapshot[],
 ): GroupChange | undefined {
   if (sameGroups(from, to)) {
     return undefined;
@@ -330,7 +235,10 @@ function groupReceipt(
   writtenParents: Row[],
   {history, visible, issues}: GroupWriteOutcome,
 ) {
-  const after = describe(history);
+  const snapshots = [...target, ...before];
+  const withRefs = (row: Row) =>
+    snapshots.find(group => hasGroupMembers(row, group.ids))?.ref;
+  const after = describe(history, withRefs);
   const visibleIds = new Set(visible.parents.map(row => row.id));
   const previousIds = new Set([...initial.parents, ...writtenParents].map(row => row.id));
   return {
@@ -338,6 +246,10 @@ function groupReceipt(
     remaining: membershipChange(kind, after, target),
     removedParentIds: [...previousIds].filter(id => !visibleIds.has(id)),
     rows: [...visible.members, ...visible.parents],
+    bindings: history.flatMap(row => {
+      const ref = withRefs(row);
+      return ref && visibleIds.has(row.id) ? [[row.id, ref] as const] : [];
+    }),
     issues,
   };
 }
@@ -346,11 +258,12 @@ export async function persistGroupEdit(
   source: DataSource,
   edit: GroupEdit['group'],
   kind: EditKind,
+  bindings: ReadonlyMap<number, GroupRef>,
 ) {
   const plan =
     edit.kind === 'membership'
       ? await planReplay(source, edit, kind)
-      : await planIntent(source, edit);
+      : await planIntent(source, edit, bindings);
   const written = await writeGroups(source, plan.initial, planWrites(plan));
   const outcome = await reconcileWrite(source, plan, written);
   return groupReceipt(kind, plan, written.parents, outcome);
