@@ -67,7 +67,7 @@ export const accountKey = (row: Row) =>
     : row.plaid_account_id
       ? `plaid:${row.plaid_account_id}`
       : 'cash';
-export const isSplitOrGrouped = (row: Row) =>
+const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
   typeof row.split_parent_id === 'number' ||
   row.is_group_parent ||
@@ -104,6 +104,7 @@ export interface DataSource {
   ): Promise<TransactionPage>;
   get(id: number): Promise<Row>;
   summary(range: Range, signal?: AbortSignal): Promise<Summary>;
+  planUpdates<T extends {original: Row}>(items: T[]): T[][];
   update(items: Array<Update & {addTags?: number[]}>): Promise<Row[]>;
 }
 
@@ -219,6 +220,13 @@ export function liveSource(apiKey: string): DataSource {
         end_date: range.end,
         include_occurrences: true,
       }),
+    planUpdates(items) {
+      // Split and grouped rows require individual requests.
+      const batches = Map.groupBy(items, ({original}, index) =>
+        isSplitOrGrouped(original) ? original.id : `bulk:${Math.floor(index / 500)}`,
+      );
+      return [...batches.values()];
+    },
     async update(items) {
       function payload(item: Update & {addTags?: number[]}) {
         const {tag_ids, ...fields} = item.patch;
