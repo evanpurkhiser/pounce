@@ -79,6 +79,7 @@ export function createSession(source: DataSource) {
       return {
         applied: result.applied && {...edit, group: result.applied},
         remaining: result.remaining && {...edit, group: result.remaining},
+        interruptedLabel: 'Group update interrupted',
         issues,
       };
     });
