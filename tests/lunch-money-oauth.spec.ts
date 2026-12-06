@@ -84,6 +84,40 @@ async function seedConnection(page: Page, record: object) {
   );
 }
 
+test('centers the connection status during authorization', async ({page}) => {
+  const {callback} = await authorize(page);
+  const finish = Promise.withResolvers<void>();
+  await page.route(`${issuer}/oauth/token`, async route => {
+    await finish.promise;
+    await route.abort();
+  });
+  await page.goto(callback.href);
+
+  const status = page.getByRole('status').filter({hasText: 'Connecting to Lunch Money…'});
+  try {
+    for (const viewport of [
+      {width: 375, height: 667},
+      {width: 1024, height: 768},
+    ]) {
+      await page.setViewportSize(viewport);
+      const offset = await status.evaluate(element => {
+        const text = document.createRange();
+        text.selectNodeContents(element);
+        const {x, y, width, height} = text.getBoundingClientRect();
+        return {
+          horizontal: Math.abs(x + width / 2 - innerWidth / 2),
+          vertical: Math.abs(y + height / 2 - innerHeight / 2),
+        };
+      });
+
+      expect(offset.horizontal).toBeLessThan(1);
+      expect(offset.vertical).toBeLessThan(1);
+    }
+  } finally {
+    finish.resolve();
+  }
+});
+
 test('restores the authorized budget after reload and revokes on disconnect', async ({
   page,
 }) => {

@@ -1,3 +1,11 @@
+.connectionStatus {
+  display: grid;
+  min-block-size: 100dvh;
+  place-content: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+}
 .top {
   display: flex;
   align-items: center;
