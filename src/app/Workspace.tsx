@@ -255,6 +255,7 @@ export function Workspace({
             sort={gridSort}
             onSort={view.setSort}
             interaction={grid}
+            suspended={suspended}
             open={(field, row) => showEditor(field, [row])}
             closeEditor={closeRowEditor}
             editor={
