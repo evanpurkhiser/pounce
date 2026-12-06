@@ -90,7 +90,9 @@ const features = tableFeatures({
   rowSortingFeature,
   columnMeta: {} as {sortColumn: SortColumn},
 });
+
 const resizableColumns = new Set<SortColumn>(['category', 'payee', 'note', 'tags']);
+
 const accessorKeys = {
   date: 'date',
   category: 'category_id',
@@ -100,6 +102,7 @@ const accessorKeys = {
   tags: 'tag_ids',
   review: 'status',
 } as const;
+
 const columnDefs: Array<ColumnDef<typeof features, Row>> = [
   {id: 'selection', enableSorting: false, enableResizing: false},
   ...columns.map(({id, label, defaultDirection}) => ({

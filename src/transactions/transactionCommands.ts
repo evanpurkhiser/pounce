@@ -40,11 +40,13 @@ export const facetLabels = {
   tag: 'Tag',
   account: 'Account',
 } satisfies Record<MultiValueFacet, string>;
+
 const facetIcons = {
   category: editActions.category.icon,
   tag: editActions.tags.icon,
   account: Wallet,
 };
+
 export const reviews = [
   {id: 'unreviewed', label: 'Unreviewed'},
   {id: 'reviewed', label: 'Reviewed'},

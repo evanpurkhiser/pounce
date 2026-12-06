@@ -5,17 +5,21 @@ import {createCategories, type Categories} from './categories';
 
 type Schema = components['schemas'];
 export type Row = Schema['transactionObject'];
+
 export type Patch = Partial<
   Pick<Row, 'payee' | 'date' | 'category_id' | 'tag_ids' | 'notes'>
 > & {status?: 'reviewed' | 'unreviewed'};
+
 export interface Update {
   id: number;
   patch: Patch;
 }
+
 export interface Range {
   start: string;
   end: string;
 }
+
 export interface Choice {
   id: string;
   label: string;
@@ -23,9 +27,11 @@ export interface Choice {
   group?: boolean;
   groupLabel?: string;
 }
+
 export type TagChoice = Pick<Choice, 'id' | 'label'> & {
   color?: string;
 };
+
 export interface Metadata {
   categories: Categories;
   tags: TagChoice[];
@@ -33,11 +39,14 @@ export interface Metadata {
   currency: string;
   cadence: string;
 }
+
 export type Summary = Schema['summaryResponseObject'];
 
 export const currentMonth = () => today(getLocalTimeZone()).toString().slice(0, 7);
+
 export const shiftMonth = (month: string, months: number) =>
   parseDate(`${month}-01`).add({months}).toString().slice(0, 7);
+
 export function monthRange(month: string): Range {
   const first = parseDate(`${month}-01`);
   return {
@@ -45,14 +54,17 @@ export function monthRange(month: string): Range {
     end: first.add({months: 1}).subtract({days: 1}).toString(),
   };
 }
+
 export const inRange = (date: string, range: Range) =>
   date >= range.start && date <= range.end;
+
 export const monthLabel = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString(undefined, {
     timeZone: 'UTC',
     month: 'long',
     year: 'numeric',
   });
+
 export function money(amount: number, currency: string, fractionDigits?: number) {
   return new Intl.NumberFormat(undefined, {
     style: 'currency',
@@ -62,12 +74,14 @@ export function money(amount: number, currency: string, fractionDigits?: number)
     maximumFractionDigits: fractionDigits,
   }).format(amount);
 }
+
 export const accountKey = (row: Row) =>
   row.manual_account_id
     ? `manual:${row.manual_account_id}`
     : row.plaid_account_id
       ? `plaid:${row.plaid_account_id}`
       : 'cash';
+
 export const isSplitOrGrouped = (row: Row) =>
   row.is_split_parent ||
   typeof row.split_parent_id === 'number' ||

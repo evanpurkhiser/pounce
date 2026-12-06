@@ -7,12 +7,15 @@ export interface Change {
   before: Patch;
   after: Patch;
 }
+
 export interface Edit {
   label: string;
   changes: Change[];
 }
+
 export type EditKind = 'save' | 'undo' | 'redo';
 export type EditableKey = keyof Patch;
+
 export type WriteIssue =
   | {kind: 'unavailable' | 'missingConfirmation'; id: number}
   | {kind: 'conflict' | 'differentValue'; id: number; fields: EditableKey[]}

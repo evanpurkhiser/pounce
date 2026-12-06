@@ -12,6 +12,7 @@ export const alphaApi = new URL('/v2', issuer).href;
 const client: oauth.Client = {
   client_id: import.meta.env.VITE_LUNCH_MONEY_ALPHA_CLIENT_ID,
 };
+
 const clientAuth = oauth.None();
 const expiryBuffer = 30_000;
 const requestTimeout = 15_000;
@@ -20,6 +21,7 @@ const connectionKey = `pounce.lunchMoneyOAuthConnection.${client.client_id}`;
 const redirectUri = () => new URL('/', location.origin).href;
 
 const authorizationAttempt = z.tuple([z.string(), z.string()]);
+
 const budgetIdentity = z.object({
   id: z.int(),
   account_id: z.int(),
@@ -33,6 +35,7 @@ const storedConnection = z.object({
   refreshAt: z.number(),
   budgetName: z.string().check(z.minLength(1)),
 });
+
 const interruptedRefresh = z.object({refreshing: z.literal(true), id: z.string()});
 const connectionRecord = z.union([storedConnection, interruptedRefresh]);
 

@@ -8,6 +8,7 @@ import type {ReviewStatus} from './transactionActions';
 export const multiValueFacets = ['category', 'tag', 'account'] as const;
 export type MultiValueFacet = (typeof multiValueFacets)[number];
 export type Facet = 'review' | MultiValueFacet;
+
 export type TransactionFilters = Record<MultiValueFacet, readonly string[]> & {
   review: ReviewStatus | null;
 };
