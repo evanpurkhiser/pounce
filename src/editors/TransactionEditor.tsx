@@ -55,7 +55,7 @@ export function TransactionEditor(props: TransactionEditorProps) {
       return (
         <CategoryPicker
           rows={rows}
-          choices={metadata?.categories ?? []}
+          choices={metadata?.categories.assignableChoices ?? []}
           apply={category_id => save('Changed category', {category_id})}
         />
       );
