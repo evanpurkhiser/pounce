@@ -57,6 +57,7 @@ test('a pending page read reloads after a write and rejects pages from before it
   const reading = session.loadPage(range, earlierPage.nextOffset!, signal);
   await started.promise;
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Saved during pagination'})!],
   });
@@ -89,6 +90,7 @@ test('pending edits appear only in the queue projection until confirmed', async 
   };
 
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Pending note'})!],
   });
@@ -109,7 +111,11 @@ test('replay returns the projected edit and updates rows while a save is pending
     await resume.promise;
     return update(items);
   };
-  const edit = {label: 'Changed note', changes: [draftChange(row, {notes: 'Pending'})!]};
+  const edit = {
+    kind: 'fields' as const,
+    label: 'Changed note',
+    changes: [draftChange(row, {notes: 'Pending'})!],
+  };
 
   session.edits.save(edit);
   expect(session.edits.replay('undo')).toEqual(edit);
@@ -159,6 +165,7 @@ test('an undo conflict reconciles the row with Lunch Money', async () => {
   const {source, session, page} = await loadSession();
   const row = page.rows[0];
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Local write'})!],
   });
@@ -177,7 +184,7 @@ test('a queued tag change preserves a tag added remotely while waiting', async (
   const change = draftChange(row, {tag_ids: [1, 2]})!;
   await source.update([{id: row.id, patch: {tag_ids: [1, 3]}}]);
 
-  session.edits.save({label: 'Set tags', changes: [change]});
+  session.edits.save({kind: 'fields', label: 'Set tags', changes: [change]});
   await settled(session);
   expect(session.rows.get(row.id)?.tag_ids).toEqual([1, 3, 2]);
   session.edits.replay('undo');
@@ -189,11 +196,13 @@ test('an already-satisfied undo advances history with one read and no write', as
   const {source, session, page} = await loadSession();
   const row = page.rows[0];
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'First edit'})!],
   });
   await settled(session);
   session.edits.save({
+    kind: 'fields',
     label: 'Set tags',
     changes: [draftChange(row, {tag_ids: [1, 2]})!],
   });
@@ -230,7 +239,7 @@ test('a partially confirmed undo moves only the confirmed fields to redo', async
   const {source, session, page} = await loadSession();
   const row = page.rows[0];
   const change = draftChange(row, {notes: 'New note', payee: 'New payee'})!;
-  session.edits.save({label: 'Changed transaction', changes: [change]});
+  session.edits.save({kind: 'fields', label: 'Changed transaction', changes: [change]});
   await settled(session);
 
   const update = source.update;
@@ -259,6 +268,7 @@ test('a mismatched transaction read stops undo without changing either row', asy
   const {source, session, page} = await loadSession();
   const [row, unrelated] = page.rows;
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Saved note'})!],
   });
@@ -288,6 +298,7 @@ test('a local cache failure keeps the confirmed write in undo history', async ()
   };
 
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(row, {notes: 'Saved note'})!],
   });
@@ -329,7 +340,11 @@ test('grouping waits for one batch of transaction reads before starting the next
     return get(id);
   };
 
-  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  session.edits.save({
+    kind: 'membership',
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids},
+  });
   await expect.poll(() => reads).toEqual(ids.slice(0, 16));
   gate.resolve();
   await expectSaved(session);
@@ -349,7 +364,11 @@ test('grouping a split child keeps its split relationship through undo and redo'
   };
 
   const ids = [child.id, ordinary.id];
-  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  session.edits.save({
+    kind: 'membership',
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids},
+  });
   await expectSaved(session);
   expect(session.rows.has(child.id)).toBe(false);
 
@@ -369,10 +388,12 @@ test('grouping shares history with field edits and redo can recreate a new paren
   const {source, session, page} = await loadSession();
   const [first, second] = page.rows;
   session.edits.save({
+    kind: 'fields',
     label: 'Changed note',
     changes: [draftChange(first, {notes: 'Keep on the original transaction'})!],
   });
   session.edits.save({
+    kind: 'membership',
     label: 'Grouped transactions',
     group: {kind: 'group', ids: [first.id, second.id]},
   });
@@ -420,7 +441,11 @@ test('a group write that loses its response remains undoable after confirmation'
     await group(input);
     throw new Error('Connection interrupted');
   };
-  session.edits.save({label: 'Grouped transactions', group: {kind: 'group', ids}});
+  session.edits.save({
+    kind: 'membership',
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids},
+  });
   const state = await settled(session);
   expect(state.issues).toContainEqual(expect.objectContaining({kind: 'requestFailed'}));
   expect(state.history.undo).toHaveLength(1);
@@ -444,7 +469,7 @@ test('a group write can be confirmed after both the response and first read are 
     throw new Error('Write response interrupted');
   };
 
-  session.edits.save({label: 'Grouped', group: {kind: 'group', ids}});
+  session.edits.save({kind: 'membership', label: 'Grouped', group: {kind: 'group', ids}});
   const state = await settled(session);
   expect(state.history.undo).toHaveLength(1);
   expect(state.issues).toHaveLength(1);
@@ -469,7 +494,11 @@ test('ungrouping reads the group members from the freshly fetched parent', async
     return get(id);
   };
 
-  session.edits.save({label: 'Ungrouped', group: {kind: 'ungroup', ids: [parent.id]}});
+  session.edits.save({
+    kind: 'membership',
+    label: 'Ungrouped',
+    group: {kind: 'ungroup', ids: [parent.id]},
+  });
   await expectSaved(session);
   expect(reads).toEqual([parent.id]);
 });
@@ -488,7 +517,11 @@ test('ungrouping preserves a parent linked to a recurring item', async () => {
     return id === parent.id ? {...row, recurring_id: 1} : row;
   };
 
-  session.edits.save({label: 'Ungrouped', group: {kind: 'ungroup', ids: [parent.id]}});
+  session.edits.save({
+    kind: 'membership',
+    label: 'Ungrouped',
+    group: {kind: 'ungroup', ids: [parent.id]},
+  });
   const state = await settled(session);
   expect(state.issues).toContainEqual({
     kind: 'unexpectedFailure',
@@ -512,6 +545,7 @@ test('undoing an ungroup restores the metadata of an existing group', async () =
     status: 'reviewed',
   });
   session.edits.save({
+    kind: 'membership',
     label: 'Ungrouped transactions',
     group: {kind: 'ungroup', ids: [existing.id, third.id]},
   });
@@ -547,6 +581,7 @@ test('adding a transaction to a group preserves its details and can be replayed'
   const refreshed = await session.loadPage(range, 0, signal);
   expect(session.applyPages(range, [refreshed])).toBe(true);
   session.edits.save({
+    kind: 'membership',
     label: 'Grouped transactions',
     group: {kind: 'group', ids: [third.id, original.id]},
   });
@@ -593,6 +628,7 @@ for (const refreshSucceeds of [true, false]) {
       throw new Error('Merge failed');
     };
     session.edits.save({
+      kind: 'membership',
       label: 'Grouped transactions',
       group: {kind: 'group', ids: oldGroups.map(row => row.id)},
     });

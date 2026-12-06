@@ -49,11 +49,11 @@ export function useEdits({edits}: Session, rows: Row[]) {
       }
       previous = result;
       const {
-        kind,
+        operation,
         label,
         result: {applied, savedCount, issues},
       } = result;
-      if (applied && kind === 'save') {
+      if (applied && operation === 'save') {
         toast.success(label, {
           description:
             savedCount === undefined
@@ -62,7 +62,7 @@ export function useEdits({edits}: Session, rows: Row[]) {
                 (savedCount === 1 ? ' transaction saved' : ' transactions saved'),
         });
       } else if (applied) {
-        toast.success(kind === 'undo' ? 'Undo complete' : 'Redo complete', {
+        toast.success(operation === 'undo' ? 'Undo complete' : 'Redo complete', {
           description: label,
         });
       } else if (!issues.length) {

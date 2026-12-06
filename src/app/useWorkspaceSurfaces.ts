@@ -131,6 +131,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
       close();
     }
     edits.save({
+      kind: 'fields',
       label,
       changes: rows.flatMap(row => {
         const change = draftChange(row, typeof patch === 'function' ? patch(row) : patch);

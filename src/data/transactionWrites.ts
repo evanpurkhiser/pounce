@@ -12,8 +12,8 @@ import {
   pickFields,
   resolvePatch,
   tagChanges,
-  type Edit,
-  type EditKind,
+  type FieldEdit,
+  type EditOp,
   type EditUpdate,
   type WriteIssue,
   type WriteReceipt,
@@ -46,13 +46,13 @@ async function readMissingRows(source: DataSource, ids: number[]) {
   return {found, issues};
 }
 
-function compareWrite(update: EditUpdate, original: Row, kind: EditKind) {
+function compareWrite(update: EditUpdate, original: Row, op: EditOp) {
   const desired = resolvePatch(update, original);
   const fields = patchKeys(desired);
   const changed = fields.filter(key => !equalField(key, original, desired));
   const satisfied = fields.filter(key => !changed.includes(key));
   const conflicts =
-    kind === 'save'
+    op === 'save'
       ? []
       : changed.filter(
           key => key !== 'tag_ids' && !equalField(key, original, update.expected),
@@ -193,7 +193,7 @@ export function createTransactionWriter(source: DataSource, rows: ConfirmedRows)
     }
   }
 
-  function prepareWrites(updates: EditUpdate[], kind: EditKind) {
+  function prepareWrites(updates: EditUpdate[], op: EditOp) {
     const alreadySatisfied: WriteReceipt['alreadySatisfied'] = new Map();
     const issues: WriteIssue[] = [];
     const prepared: PreparedUpdate[] = [];
@@ -204,7 +204,7 @@ export function createTransactionWriter(source: DataSource, rows: ConfirmedRows)
         continue;
       }
 
-      const {patch, satisfied, conflicts} = compareWrite(update, original, kind);
+      const {patch, satisfied, conflicts} = compareWrite(update, original, op);
       if (satisfied.length) {
         alreadySatisfied.set(update.id, satisfied);
       }
@@ -225,10 +225,10 @@ export function createTransactionWriter(source: DataSource, rows: ConfirmedRows)
     return {prepared, issues, alreadySatisfied};
   }
 
-  async function persist(edit: Edit, kind: EditKind): Promise<WriteReceipt> {
-    const updates = edit.changes.map(change => editUpdate(change, kind));
+  async function persist(edit: FieldEdit, op: EditOp): Promise<WriteReceipt> {
+    const updates = edit.changes.map(change => editUpdate(change, op));
     const refreshIds = updates
-      .filter(({patch}) => kind !== 'save' || patch.tag_ids !== undefined)
+      .filter(({patch}) => op !== 'save' || patch.tag_ids !== undefined)
       .map(({id}) => id);
     const receipt: WriteReceipt = {
       written: [],
@@ -239,7 +239,7 @@ export function createTransactionWriter(source: DataSource, rows: ConfirmedRows)
       return receipt;
     }
 
-    const {prepared, issues, alreadySatisfied} = prepareWrites(updates, kind);
+    const {prepared, issues, alreadySatisfied} = prepareWrites(updates, op);
     receipt.issues = issues;
     receipt.alreadySatisfied = alreadySatisfied;
 

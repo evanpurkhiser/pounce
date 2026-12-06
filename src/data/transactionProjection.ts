@@ -1,11 +1,11 @@
 import type {Row} from './api';
-import {editUpdate, resolvePatch, type Edit, type EditKind} from './editChanges';
+import {editUpdate, resolvePatch, type FieldEdit, type EditOp} from './editChanges';
 import type {GroupEdit} from './groupMembership';
 
-export type TransactionEdit = Edit | GroupEdit;
+export type TransactionEdit = FieldEdit | GroupEdit;
 
 export function projectRows(
-  jobs: ReadonlyArray<{kind: EditKind; edit: TransactionEdit}>,
+  jobs: ReadonlyArray<{operation: EditOp; edit: TransactionEdit}>,
   rows: Row[],
 ) {
   if (!jobs.length) {
@@ -13,8 +13,10 @@ export function projectRows(
   }
 
   const updates = Map.groupBy(
-    jobs.flatMap(({kind, edit}) =>
-      'changes' in edit ? edit.changes.map(change => editUpdate(change, kind)) : [],
+    jobs.flatMap(({operation, edit}) =>
+      edit.kind === 'fields'
+        ? edit.changes.map(change => editUpdate(change, operation))
+        : [],
     ),
     ({id}) => id,
   );

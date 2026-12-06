@@ -1,5 +1,5 @@
 import {transactionRef, type Row} from './api';
-import type {EditKind} from './editChanges';
+import type {EditOp} from './editChanges';
 import {
   describe,
   hasGroupMembers,
@@ -34,7 +34,7 @@ function intentLayout(rows: Row[], intent: GroupIntent): Layout | undefined {
 function replayLayout(
   rows: Row[],
   {before, after}: GroupChange,
-  kind: EditKind,
+  op: EditOp,
 ): Layout | undefined {
   const ids = new Set([...before, ...after].flatMap(group => group.ids));
   const parents = rows.filter(
@@ -52,7 +52,7 @@ function replayLayout(
     return undefined;
   }
 
-  const [expected, target] = kind === 'undo' ? [after, before] : [before, after];
+  const [expected, target] = op === 'undo' ? [after, before] : [before, after];
   if (parents.some(parent => parent.status === 'delete_pending')) {
     return undefined;
   }
@@ -131,13 +131,11 @@ function previewParent(
 export function projectGroupRows(
   rows: Row[],
   edit: GroupEdit['group'],
-  kind: EditKind,
+  op: EditOp,
   baseCurrency?: Row['currency'],
 ) {
   const layout =
-    edit.kind === 'membership'
-      ? replayLayout(rows, edit, kind)
-      : intentLayout(rows, edit);
+    edit.kind === 'membership' ? replayLayout(rows, edit, op) : intentLayout(rows, edit);
   if (!layout) {
     // The cache can publish the confirmed group before its queue receipt settles.
     const output = edit.kind === 'group' && edit.output;

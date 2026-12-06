@@ -8,12 +8,13 @@ export interface Change {
   after: Patch;
 }
 
-export interface Edit {
+export interface FieldEdit {
+  kind: 'fields';
   label: string;
   changes: Change[];
 }
 
-export type EditKind = 'save' | 'undo' | 'redo';
+export type EditOp = 'save' | 'undo' | 'redo';
 export type EditableKey = keyof Patch;
 
 export type WriteIssue =
@@ -75,9 +76,9 @@ export function tagChanges(before: number[], after: number[]) {
 
 export type EditUpdate = Update & {expected: Patch};
 
-export function editUpdate(change: Change, kind: EditKind): EditUpdate {
+export function editUpdate(change: Change, op: EditOp): EditUpdate {
   const {id, before, after} = change;
-  return kind === 'undo'
+  return op === 'undo'
     ? {id, patch: before, expected: after}
     : {id, patch: after, expected: before};
 }
@@ -94,7 +95,7 @@ export function resolvePatch({patch, expected}: EditUpdate, row: Row): Patch {
   };
 }
 
-export function partitionReplay(edit: Edit, receipt: WriteReceipt) {
+export function partitionReplay(edit: FieldEdit, receipt: WriteReceipt) {
   const accepted = new Map(receipt.alreadySatisfied);
   for (const change of receipt.written) {
     accepted.set(change.id, [
