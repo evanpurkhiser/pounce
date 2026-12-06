@@ -4,6 +4,7 @@ import {currentMonth, monthRange, shiftMonth} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 import {draftChange} from '../src/data/editChanges';
 import {createEditQueue, projectedHistory} from '../src/data/editQueue';
+import {groupIntent} from '../src/data/groupMembership';
 import {createSession, type Session} from '../src/data/session';
 
 async function loadSession() {
@@ -311,6 +312,82 @@ test('a local cache failure keeps the confirmed write in undo history', async ()
   session.edits.replay('undo');
   await settled(session);
   expect(session.rows.get(row.id)?.notes).toBe('');
+});
+
+function projectedRows(session: Session) {
+  return session.edits.project([...session.rows.values()], 'usd');
+}
+
+test('grouping previews the group and an in-flight undo restores its members immediately', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second] = page.rows;
+  const gate = Promise.withResolvers<void>();
+  const {group} = source;
+  source.group = async input => {
+    await gate.promise;
+    return group(input);
+  };
+
+  session.edits.save({
+    kind: 'membership',
+    label: 'Grouped transactions',
+    group: {kind: 'group', ids: [first.id, second.id]},
+  });
+  const preview = projectedRows(session);
+  expect(preview.find(row => row.is_group_parent)).toMatchObject({
+    id: -first.id,
+    amount: '14.6700',
+    children: [{id: first.id}, {id: second.id}],
+  });
+  expect(preview.some(row => row.id === first.id)).toBe(false);
+  expect(session.rows.has(first.id)).toBe(true);
+
+  session.edits.replay('undo');
+  expect(projectedRows(session).some(row => row.id === first.id)).toBe(true);
+  gate.resolve();
+  await expectSaved(session);
+  expect([...session.rows.values()].some(row => row.is_group_parent)).toBe(false);
+
+  session.edits.replay('redo');
+  expect(projectedRows(session).find(row => row.is_group_parent)?.id).toBe(-first.id);
+  await expectSaved(session);
+  expect(projectedRows(session).find(row => row.is_group_parent)?.id).toBeGreaterThan(0);
+});
+
+test('ungrouping previews members and restores the group if the request fails', async () => {
+  const {source, session, page, range, signal} = await loadSession();
+  const [first, second] = page.rows;
+  const group = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: first.payee,
+  });
+  const refreshed = await session.loadPage(range, 0, signal);
+  expect(session.applyPages(range, [refreshed])).toBe(true);
+
+  const gate = Promise.withResolvers<void>();
+  source.ungroup = async () => {
+    await gate.promise;
+    throw new Error('Could not ungroup');
+  };
+
+  session.edits.save({
+    kind: 'membership',
+    label: 'Ungrouped transactions',
+    group: {kind: 'ungroup', ids: [group.id]},
+  });
+  const preview = projectedRows(session);
+  expect(preview.some(row => row.id === group.id)).toBe(false);
+  expect(preview.find(row => row.id === first.id)?.group_parent_id).toBeNull();
+  expect(preview.find(row => row.id === second.id)?.group_parent_id).toBeNull();
+  expect(session.rows.has(group.id)).toBe(true);
+
+  gate.resolve();
+  const failed = await settled(session);
+  expect(failed.issues).toHaveLength(1);
+  const restored = projectedRows(session);
+  expect(restored.some(row => row.id === group.id)).toBe(true);
+  expect(restored.some(row => row.id === first.id)).toBe(false);
 });
 
 async function expectSaved(session: Session) {
@@ -657,3 +734,99 @@ for (const refreshSucceeds of [true, false]) {
     ]);
   });
 }
+
+test('a field edit on an existing group can be undone after ungroup and undo', async () => {
+  const {source, session, page, range, signal} = await loadSession();
+  const [first, second] = page.rows;
+  const existing = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Existing group',
+    notes: 'Original note',
+  });
+  expect(session.applyPages(range, [await session.loadPage(range, 0, signal)])).toBe(
+    true,
+  );
+  const cached = session.rows.get(existing.id)!;
+
+  session.edits.save({
+    kind: 'fields',
+    label: 'Changed note',
+    changes: [draftChange(cached, {notes: 'Edited note'})!],
+  });
+  await expectSaved(session);
+  session.edits.save({
+    kind: 'membership',
+    label: 'Ungrouped transactions',
+    group: {kind: 'ungroup', ids: [existing.id]},
+  });
+  await expectSaved(session);
+  session.edits.replay('undo');
+  await expectSaved(session);
+  const restored = [...session.rows.values()].find(row => row.is_group_parent)!;
+  expect(restored.id).not.toBe(existing.id);
+  expect(restored.notes).toBe('Edited note');
+
+  session.edits.replay('undo');
+  const state = await settled(session);
+  expect(state.issues).toEqual([]);
+  expect(session.rows.get(restored.id)?.notes).toBe('Original note');
+});
+
+test('membership changes are checked before ungrouping a selected group', async () => {
+  const {source, session, page} = await loadSession();
+  const [first, second, third] = page.rows;
+  const group = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Existing group',
+  });
+
+  session.edits.save({
+    kind: 'membership',
+    label: 'Ungrouped transactions',
+    group: {
+      kind: 'ungroup',
+      ids: [group.id],
+      expectedParents: [{id: group.id, members: [first.id, third.id]}],
+    },
+  });
+  const state = await settled(session);
+  expect(state.issues[0]).toMatchObject({
+    kind: 'unexpectedFailure',
+    error: {message: expect.stringContaining('group membership changed')},
+  });
+  expect(await source.get(group.id)).toEqual(group);
+  expect(state.history.undo).toHaveLength(0);
+});
+
+test('a queued membership command follows a group recreated by an earlier undo', async () => {
+  const {source, session, page, range, signal} = await loadSession();
+  const [first, second] = page.rows;
+  const original = await source.group({
+    ids: [first.id, second.id],
+    date: first.date,
+    payee: 'Group',
+  });
+  session.applyPages(range, [await session.loadPage(range, 0, signal)]);
+  const gate = Promise.withResolvers<void>();
+  const ungroup = source.ungroup;
+  const calls: number[] = [];
+  source.ungroup = async id => {
+    calls.push(id);
+    await gate.promise;
+    return ungroup(id);
+  };
+
+  const intent = groupIntent('ungroup', [original]);
+  session.edits.save({kind: 'membership', label: 'Ungrouped', group: intent});
+  session.edits.replay('undo');
+  session.edits.save({kind: 'membership', label: 'Ungrouped again', group: intent});
+  gate.resolve();
+  await expectSaved(session);
+
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toBe(original.id);
+  expect(calls[1]).not.toBe(original.id);
+  expect(session.rows.get(first.id)?.group_parent_id).toBeNull();
+});

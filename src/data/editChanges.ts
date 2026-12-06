@@ -1,23 +1,24 @@
 import {LunchMoneyError} from '@lunch-money/lunch-money-js-v2';
 
-import type {Patch, Row, Update} from './api';
+import {transactionRef, type Patch, type Row, type TransactionRef} from './api';
 
-export interface Change {
-  id: number;
+export interface Change<Target extends TransactionRef = number> {
+  id: Target;
   before: Patch;
   after: Patch;
 }
 
-export interface FieldEdit {
+export interface FieldEdit<Target extends TransactionRef = number> {
   kind: 'fields';
   label: string;
-  changes: Change[];
+  changes: Array<Change<Target>>;
 }
 
 export type EditOp = 'save' | 'undo' | 'redo';
 export type EditableKey = keyof Patch;
 
 export type WriteIssue =
+  | {kind: 'groupUnavailable'}
   | {kind: 'unavailable' | 'missingConfirmation'; id: number}
   | {kind: 'conflict' | 'differentValue'; id: number; fields: EditableKey[]}
   | {kind: 'requestFailed'; operation: 'read' | 'write'; ids: number[]; error: unknown}
@@ -56,11 +57,11 @@ export function pickFields(values: Patch | Row, fields: EditableKey[]): Patch {
   );
 }
 
-export function draftChange(row: Row, patch: Patch): Change | undefined {
+export function draftChange(row: Row, patch: Patch): Change<TransactionRef> | undefined {
   const fields = patchKeys(patch).filter(key => !equalField(key, row, patch));
   if (fields.length) {
     return {
-      id: row.id,
+      id: transactionRef(row),
       before: pickFields(row, fields),
       after: pickFields(patch, fields),
     };
@@ -74,16 +75,26 @@ export function tagChanges(before: number[], after: number[]) {
   };
 }
 
-export type EditUpdate = Update & {expected: Patch};
+export interface EditUpdate<Target extends TransactionRef = number> {
+  id: Target;
+  patch: Patch;
+  expected: Patch;
+}
 
-export function editUpdate(change: Change, op: EditOp): EditUpdate {
+export function editUpdate<Target extends TransactionRef>(
+  change: Change<Target>,
+  op: EditOp,
+): EditUpdate<Target> {
   const {id, before, after} = change;
   return op === 'undo'
     ? {id, patch: before, expected: after}
     : {id, patch: after, expected: before};
 }
 
-export function resolvePatch({patch, expected}: EditUpdate, row: Row): Patch {
+export function resolvePatch(
+  {patch, expected}: Pick<EditUpdate, 'patch' | 'expected'>,
+  row: Row,
+): Patch {
   if (!patch.tag_ids) {
     return patch;
   }
