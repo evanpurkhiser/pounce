@@ -2,6 +2,7 @@ import {useLayoutEffect, useRef, useState} from 'react';
 
 import {canEditRow, transactionRef, type Row, type TransactionRef} from '../data/api';
 import {draftChange} from '../data/editChanges';
+import type {GroupEdit} from '../data/groupMembership';
 import type {RowPatch} from '../editors/TransactionEditor';
 import {
   isCellEditorField,
@@ -136,7 +137,7 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
 
 export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurfaces) {
   const {edits, view} = data;
-  const {overlay, palette, grid, rowEditor, editorRow, setSurface, open, close} =
+  const {overlay, palette, grid, rowEditor, editorRow, setSurface, dismiss, open, close} =
     surfaces;
   function clearFilters() {
     view.clearFilters();
@@ -216,7 +217,41 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     );
   }
 
-  return {clearFilters, changeRows, showEditor, closeRowEditor, saveRowEditor, review};
+  function saveGroup(edit: GroupEdit) {
+    const {group} = edit;
+    const grouping = group.kind === 'group';
+    if (overlay) {
+      dismiss(!grouping);
+    }
+
+    if (grouping && group.output) {
+      grid.focusWhenVisible(group.output.ref);
+    }
+    edits.save({
+      ...edit,
+      selection: grouping
+        ? grid.selectedRows.map(row => String(transactionRef(row)))
+        : undefined,
+    });
+  }
+
+  function undo() {
+    const edit = edits.replay('undo');
+    if (edit?.kind === 'membership' && edit.selection) {
+      grid.restoreSelection(edit.selection);
+    }
+  }
+
+  return {
+    clearFilters,
+    changeRows,
+    saveGroup,
+    undo,
+    showEditor,
+    closeRowEditor,
+    saveRowEditor,
+    review,
+  };
 }
 
 export type WorkspaceSurfaces = ReturnType<typeof useWorkspaceSurfaces>;

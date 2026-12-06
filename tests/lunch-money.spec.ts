@@ -1,6 +1,6 @@
 import {expect, test, type Page, type Route} from '@playwright/test';
 
-import {monthRange, currentMonth, type Patch} from '../src/data/api';
+import {monthRange, currentMonth, type Group, type Patch} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 
 import {connectionKey, discoveryDocument, issuer} from './lunch-money-fixture';
@@ -391,15 +391,14 @@ test('loads a connected budget, handles API errors, and restores the connection 
   });
 });
 
-async function openWithPausedWrites(page: Page, failAt?: number) {
-  const source = demoSource();
+async function openWithPausedWrites(page: Page, failAt?: number, source = demoSource()) {
   const requests: string[] = [];
   const responses: Array<(value: void) => void> = [];
   async function respondToPausedUpdate(route: Route, id: number) {
     const json = jsonReply(route);
     const request = route.request();
     const patch: Patch = request.postDataJSON();
-    const index = requests.push(patch.notes ?? '') - 1;
+    const index = requests.push(patch.notes ?? patch.payee ?? '') - 1;
     await new Promise<void>(resolve => responses.push(resolve));
     if (index === failAt) {
       return json({message: 'Fixture rejected the queued edit'}, 400);
@@ -408,12 +407,31 @@ async function openWithPausedWrites(page: Page, failAt?: number) {
     return json(row);
   }
 
+  async function respondToPausedGroup(route: Route) {
+    const group: Group = route.request().postDataJSON();
+    const index = requests.push('group') - 1;
+    await new Promise<void>(resolve => responses.push(resolve));
+    if (index === failAt) {
+      return jsonReply(route)({message: 'Fixture rejected the group'}, 400);
+    }
+    return jsonReply(route)(await source.group(group), 201);
+  }
+
   await page.route(`${issuer}/v2/**`, async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/v2', '');
     const json = jsonReply(route);
     const range = monthRange(currentMonth());
     const id = Number(path.split('/')[2]);
+    if (path === '/transactions/group' && request.method() === 'POST') {
+      return respondToPausedGroup(route);
+    }
+
+    if (path.startsWith('/transactions/group/') && request.method() === 'DELETE') {
+      await source.ungroup(Number(path.split('/').at(-1)));
+      return route.fulfill({status: 204, headers: {'access-control-allow-origin': '*'}});
+    }
+
     if (request.method() === 'PUT') {
       return respondToPausedUpdate(route, id);
     }
@@ -483,6 +501,134 @@ test('the command palette can clear a note while its first save is pending', asy
   await finishWrite(1);
   await expect(page.getByText('Saving…', {exact: true})).toBeHidden();
   await expect(note).toBeEmpty();
+});
+
+for (const keepFocus of [true, false]) {
+  test(
+    keepFocus
+      ? 'group confirmation keeps the group focused and selected'
+      : 'group confirmation preserves focus moved to another row',
+    async ({page}) => {
+      const {finishWrite} = await openWithPausedWrites(page);
+      for (const id of [1, 2]) {
+        await page.locator(`[data-row-id="${id}"]`).getByRole('checkbox').check();
+      }
+      await page.locator('[data-row-id="1"]').focus();
+      await page.keyboard.press('ControlOrMeta+g');
+      const preview = page.locator('[data-row-id="-1"]');
+      await expect(preview).toBeFocused();
+      const other = page.locator('[data-row-id="3"]');
+      await page.keyboard.press('x');
+      await expect(preview.getByRole('checkbox')).toBeChecked();
+      if (!keepFocus) {
+        await other.focus();
+      }
+
+      await finishWrite(0);
+      await expect(preview).toHaveCount(0);
+      const group = page.locator('[data-row-id]').filter({
+        has: page.getByText('$14.67', {exact: true}),
+      });
+      await expect(group).toBeVisible();
+      await expect(keepFocus ? group : other).toBeFocused();
+      await expect(group.getByRole('checkbox')).toBeChecked();
+    },
+  );
+}
+
+test('copying a pending group includes its details and a confirmed group includes its ID', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read']);
+  const {finishWrite} = await openWithPausedWrites(page);
+  for (const id of [1, 2]) {
+    await page.locator(`[data-row-id="${id}"]`).getByRole('checkbox').check();
+  }
+  await page.locator('[data-row-id="1"]').focus();
+  await page.keyboard.press('ControlOrMeta+g');
+  const group = page
+    .getByRole('row')
+    .filter({has: page.getByText('$14.67', {exact: true})});
+  await expect(group).toBeFocused();
+
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(clipboard).toMatch(/^[^\n]+\nUncategorized$/);
+
+  await finishWrite(0);
+  await expect(group).toHaveAttribute('data-row-id', /^[0-9]+$/);
+  const id = await group.getAttribute('data-row-id');
+  await page.keyboard.press('ControlOrMeta+c');
+  await expect.poll(clipboard).toContain(`txn:${id}`);
+});
+
+test('a projected group follows the table sort and keeps its position on confirmation', async ({
+  page,
+}) => {
+  const source = demoSource();
+  const {date} = await source.get(1);
+  await source.update([{id: 3, patch: {date}}]);
+  const {finishWrite} = await openWithPausedWrites(page, undefined, source);
+  const displayed = page.locator('tbody tr[data-row-id]');
+  const group = displayed.filter({has: page.getByText('$14.67', {exact: true})});
+  const dateText = group
+    .locator('[data-editor-cell=date]')
+    .getByText(date, {exact: true});
+  for (const id of [1, 2]) {
+    await page.locator(`[data-row-id="${id}"]`).getByRole('checkbox').check();
+  }
+  await page.locator('[data-row-id="1"]').focus();
+  await page.keyboard.press('ControlOrMeta+g');
+
+  await expect(group).toHaveAttribute('data-row-id', '-1');
+  await expect(displayed.first()).toHaveAttribute('data-row-id', '3');
+  await expect(displayed.nth(1)).toContainText('$14.67');
+
+  await test.step('Keep the preview in the selected sort order', async () => {
+    const amount = page.getByRole('columnheader', {name: 'Amount', exact: true});
+    await amount.click();
+    await expect(amount).toHaveAttribute('aria-sort', 'ascending');
+    await expect(displayed.first()).toContainText('$14.67');
+
+    const dateColumn = page.getByRole('columnheader', {name: 'Date', exact: true});
+    await dateColumn.click();
+    await expect(dateColumn).toHaveAttribute('aria-sort', 'descending');
+    await expect(displayed.first()).toHaveAttribute('data-row-id', '3');
+    await expect(displayed.nth(1)).toContainText('$14.67');
+  });
+
+  const projectedDate = await dateText.boundingBox();
+  expect(projectedDate).not.toBeNull();
+
+  await finishWrite(0);
+  await expect(group).toHaveAttribute('data-row-id', /^[0-9]+$/);
+  const confirmedDate = await dateText.boundingBox();
+  expect(confirmedDate?.x).toBe(projectedDate?.x);
+  await expect(displayed.first()).toHaveAttribute('data-row-id', '3');
+  await expect(displayed.nth(1)).toContainText('$14.67');
+});
+
+test('undo restores group selection while the group is still saving', async ({page}) => {
+  const {finishWrite, requests} = await openWithPausedWrites(page);
+  const first = page.locator('[data-row-id="1"]');
+  const second = page.locator('[data-row-id="2"]');
+  await first.getByRole('checkbox').check();
+  await second.getByRole('checkbox').check();
+  await first.focus();
+  await page.keyboard.press('ControlOrMeta+g');
+  await expect(page.locator('[data-row-id="-1"]')).toBeFocused();
+  await expect.poll(() => requests).toEqual(['group']);
+
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(first.getByRole('checkbox')).toBeChecked();
+  await expect(second.getByRole('checkbox')).toBeChecked();
+  await expect(page.getByText('Saving…', {exact: true})).toBeVisible();
+
+  await finishWrite(0);
+  await expect(page.getByText('Undo complete', {exact: true})).toBeVisible();
+  await expect(first.getByRole('checkbox')).toBeChecked();
+  await expect(second.getByRole('checkbox')).toBeChecked();
 });
 
 test('undo and redo edit the queue before making another request', async ({page}) => {
