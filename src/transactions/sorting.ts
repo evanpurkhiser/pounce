@@ -49,6 +49,7 @@ export const columns = [
 ] as const;
 
 export type SortColumn = (typeof columns)[number]['id'];
+
 export interface SortDescriptor {
   column: SortColumn;
   direction: 'ascending' | 'descending';

@@ -12,28 +12,35 @@ interface Entry {
   id: symbol;
   edit: Edit;
 }
+
 interface Save {
   kind: 'save';
   entry: Entry;
 }
+
 type Job = Save | {kind: 'undo' | 'redo'; entry: Entry};
 type Redo = Entry | Save;
+
 interface History {
   undo: Entry[];
   redo: Redo[];
 }
+
 type Phase = {kind: 'idle'} | {kind: 'writing'; job: Job} | {kind: 'recovering'};
+
 export interface EditResult {
   applied?: Edit;
   remaining?: Edit;
   savedCount?: number;
   issues: WriteIssue[];
 }
+
 interface Completion {
   kind: EditKind;
   label: string;
   result: EditResult;
 }
+
 export type EditIssue =
   | WriteIssue
   | {kind: 'discarded'; count: number}
@@ -61,6 +68,7 @@ interface Adapter {
 }
 
 const idle: Phase = {kind: 'idle'};
+
 const initialState: State = {
   phase: idle,
   queued: [],

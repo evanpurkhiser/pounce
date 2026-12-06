@@ -1,7 +1,9 @@
 export const issuer = 'https://api-alpha.lunchmoney.dev';
+
 const configuredClientId = process.env.POUNCE_TEST_URL
   ? process.env.VITE_LUNCH_MONEY_ALPHA_CLIENT_ID?.trim()
   : 'pounce-test-client';
+
 if (!configuredClientId) {
   throw new Error(
     'Set VITE_LUNCH_MONEY_ALPHA_CLIENT_ID to the client ID used by the external test build.',
@@ -10,6 +12,7 @@ if (!configuredClientId) {
 
 export const clientId = configuredClientId;
 export const connectionKey = `pounce.lunchMoneyOAuthConnection.${clientId}`;
+
 export const discoveryDocument = {
   issuer,
   authorization_endpoint: `${issuer}/oauth/authorize`,

@@ -89,6 +89,7 @@ export type InlineEditorField = Extract<
   (typeof fieldActions)[Field],
   {placement: 'inline'}
 >['field'];
+
 export type CellEditorField = Exclude<Field, InlineEditorField>;
 
 export function isCellEditorField(field: Field): field is CellEditorField {

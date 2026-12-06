@@ -16,6 +16,7 @@ interface CategoryChoice {
 }
 
 const uncategorizedId = 0;
+
 const uncategorized = {
   id: String(uncategorizedId),
   label: 'Uncategorized',

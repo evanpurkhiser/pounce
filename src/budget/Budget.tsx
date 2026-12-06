@@ -16,6 +16,7 @@ interface BudgetRow {
   spent: number;
   period: string;
 }
+
 type BudgetNode = BudgetRow & {children?: BudgetRow[]};
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
