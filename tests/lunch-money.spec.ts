@@ -3,6 +3,35 @@ import {expect, test, type Page, type Route} from '@playwright/test';
 import {monthRange, currentMonth, type Patch} from '../src/data/api';
 import {demoSource} from '../src/data/demo';
 
+import {connectionKey, discoveryDocument, issuer} from './lunch-money-fixture';
+
+const accessToken = 'test-only-token';
+
+test.use({
+  storageState: async ({baseURL}, setStorageState) => {
+    await setStorageState({
+      cookies: [],
+      origins: [
+        {
+          origin: new URL(baseURL!).origin,
+          localStorage: [
+            {
+              name: connectionKey,
+              value: JSON.stringify({
+                id: 'test-connection',
+                accessToken,
+                refreshToken: 'test-only-refresh-token',
+                budgetName: 'Test budget',
+                refreshAt: Date.now() + 3_600_000,
+              }),
+            },
+          ],
+        },
+      ],
+    });
+  },
+});
+
 function jsonReply(route: Route) {
   return (body: unknown, status = 200) =>
     route.fulfill({status, json: body, headers: {'access-control-allow-origin': '*'}});
@@ -71,10 +100,10 @@ async function installConnectedBudgetFixture(page: Page) {
       : json({transactions: sample.slice(1), has_more: false});
   }
 
-  await page.route('https://api.lunchmoney.dev/v2/**', async route => {
+  await page.route(`${issuer}/v2/**`, async route => {
     const request = route.request();
     const url = new URL(request.url());
-    expect(request.headers().authorization).toBe('Bearer test-only-token');
+    expect(request.headers().authorization).toBe(`Bearer ${accessToken}`);
     const path = url.pathname.replace('/v2', '');
     const json = jsonReply(route);
 
@@ -155,9 +184,6 @@ test('loads a connected budget, handles API errors, and restores the connection 
   const {offsets, selectionWrites} = fixture;
   await test.step('Recover a connected budget from a failed page load', async () => {
     await page.goto('/');
-    await page.getByRole('button', {name: 'Connect Lunch Money'}).click();
-    await page.getByLabel('Lunch Money API token').fill('test-only-token');
-    await page.getByRole('button', {name: 'Connect', exact: true}).click();
     await expect(page.getByText('Lunch Money', {exact: true})).toBeVisible();
     await expect(page.getByRole('alert')).toContainText('Fixture interrupted page two');
     await page.getByRole('button', {name: 'Retry transactions'}).click();
@@ -350,6 +376,12 @@ test('loads a connected budget, handles API errors, and restores the connection 
     await expect(page.locator('[data-row-id="12"]')).toBeVisible();
     expect(offsets.slice(-2)).toEqual(['0', '1000']);
 
+    await page.route(`${issuer}/.well-known/oauth-authorization-server`, route =>
+      route.fulfill({json: discoveryDocument}),
+    );
+    await page.route(discoveryDocument.revocation_endpoint, route =>
+      route.fulfill({status: 200, body: ''}),
+    );
     await page.getByRole('button', {name: 'Connection', exact: true}).click();
     await page.getByRole('button', {name: 'Disconnect', exact: true}).click();
     await expect(page.getByText('Sample data', {exact: true})).toBeVisible();
@@ -376,10 +408,7 @@ async function openWithPausedWrites(page: Page, failAt?: number) {
     return json(row);
   }
 
-  await page.addInitScript(() =>
-    localStorage.setItem('pounce.lunchMoneyToken', 'test-only-token'),
-  );
-  await page.route('https://api.lunchmoney.dev/v2/**', async route => {
+  await page.route(`${issuer}/v2/**`, async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname.replace('/v2', '');
     const json = jsonReply(route);

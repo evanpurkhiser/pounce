@@ -1,5 +1,3 @@
-import {useState} from 'react';
-
 import {currentMonth, monthLabel, shiftMonth, type Range} from '../data/api';
 import {RangeEditor} from '../editors/Editors';
 import {TransactionEditor} from '../editors/TransactionEditor';
@@ -17,6 +15,7 @@ import {CommandList, Picker, useInitialFocus} from '../ui/Palette';
 import {shortcuts} from '../ui/shortcuts';
 import ui from '../ui/ui.module.css';
 
+import {LunchMoneyConnection} from './LunchMoneyConnection';
 import {ShortcutHelp} from './ShortcutHelp';
 import type {WorkspaceData} from './useWorkspaceData';
 import type {Overlay, WorkspaceEditors, WorkspaceSurfaces} from './useWorkspaceSurfaces';
@@ -29,8 +28,8 @@ export function workspaceModal({
   go,
   range,
   widen,
-  live,
-  connect,
+  budgetName,
+  disconnect,
 }: {
   data: WorkspaceData;
   surfaces: WorkspaceSurfaces;
@@ -39,8 +38,8 @@ export function workspaceModal({
   go: (month: string) => void;
   range: Range;
   widen: (range: Range) => void;
-  live: boolean;
-  connect: (token?: string) => void;
+  budgetName?: string;
+  disconnect: () => void;
 }) {
   const {metadata, choices, load, edits, view, payees, postedRowsById} = data;
   const {filters, search, gridSort, visible} = view;
@@ -240,8 +239,8 @@ export function workspaceModal({
         };
       case 'connect':
         return {
-          title: 'Connect Lunch Money',
-          body: <Connect connect={connect} live={live} />,
+          title: budgetName ? 'Lunch Money connection' : 'Connect Lunch Money',
+          body: <LunchMoneyConnection budgetName={budgetName} disconnect={disconnect} />,
         };
       case 'shortcuts':
         return {
@@ -312,45 +311,6 @@ function SearchEditor({
         <button type="button" onClick={wider}>
           Search a wider date range
         </button>
-      </div>
-    </form>
-  );
-}
-
-function Connect({connect, live}: {connect: (token?: string) => void; live: boolean}) {
-  const [token, setToken] = useState('');
-  return (
-    <form
-      className={ui.editor}
-      onSubmit={event => {
-        event.preventDefault();
-        if (token.trim()) {
-          connect(token.trim());
-        }
-      }}
-    >
-      <label>
-        Lunch Money API token
-        <input
-          type="password"
-          autoComplete="off"
-          value={token}
-          onChange={event => setToken(event.target.value)}
-        />
-      </label>
-      <p>
-        This browser saves your token for this site and sends it directly to Lunch Money.
-        Disconnect clears the saved token.
-      </p>
-      <div className={ui.controls}>
-        <button type="submit" disabled={!token.trim()}>
-          Connect
-        </button>
-        {live && (
-          <button type="button" onClick={() => connect()}>
-            Disconnect
-          </button>
-        )}
       </div>
     </form>
   );
