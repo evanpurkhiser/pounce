@@ -237,7 +237,7 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
 
   function undo() {
     const edit = edits.replay('undo');
-    if (edit && 'selection' in edit && edit.selection) {
+    if (edit?.kind === 'membership' && edit.selection) {
       grid.restoreSelection(edit.selection);
     }
   }
