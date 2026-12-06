@@ -28,24 +28,18 @@ export function LunchMoneyConnection({
     }
   }
 
-  if (budgetName) {
-    return (
-      <div className={ui.editor}>
-        <p>Connected to {budgetName}.</p>
-        <div className={ui.controls}>
-          <button type="button" onClick={disconnect}>
-            Disconnect
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className={ui.controls}>
-      <button type="button" disabled={redirecting} onClick={authorize}>
-        {redirecting ? 'Opening Lunch Money…' : 'Authorize with Lunch Money'}
-      </button>
+    <div className={ui.editor}>
+      {budgetName && <p>Connected to {budgetName}.</p>}
+      {budgetName ? (
+        <button type="button" onClick={disconnect}>
+          Disconnect
+        </button>
+      ) : (
+        <button type="button" disabled={redirecting} onClick={authorize}>
+          {redirecting ? 'Opening Lunch Money…' : 'Authorize with Lunch Money'}
+        </button>
+      )}
     </div>
   );
 }
