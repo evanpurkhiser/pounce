@@ -1,7 +1,12 @@
 import {QueryClient} from '@tanstack/react-query';
 
 import type {DataSource, Row} from './api';
-import {partitionReplay, type Edit, type EditKind, type WriteIssue} from './editChanges';
+import {
+  partitionReplay,
+  type FieldEdit,
+  type EditOp,
+  type WriteIssue,
+} from './editChanges';
 import {createEditQueue, pendingEdits, type EditResult} from './editQueue';
 import type {GroupEdit} from './groupMembership';
 import {persistGroupEdit} from './transactionGroups';
@@ -31,10 +36,13 @@ export function createSession(source: DataSource) {
     );
   }
 
-  async function persistFields(edit: Edit, kind: EditKind): Promise<EditResult<Edit>> {
-    const receipt = await invalidateAfterWrite(() => writer.persist(edit, kind));
+  async function persistFields(
+    edit: FieldEdit,
+    op: EditOp,
+  ): Promise<EditResult<FieldEdit>> {
+    const receipt = await invalidateAfterWrite(() => writer.persist(edit, op));
     const {written, issues} = receipt;
-    if (kind === 'save') {
+    if (op === 'save') {
       return {
         applied: written.length ? {...edit, changes: written} : undefined,
         savedCount: written.length,
@@ -59,9 +67,9 @@ export function createSession(source: DataSource) {
     }
   }
 
-  function persistGroup(edit: GroupEdit, kind: EditKind): Promise<EditResult<GroupEdit>> {
+  function persistGroup(edit: GroupEdit, op: EditOp): Promise<EditResult<GroupEdit>> {
     return invalidateAfterWrite(async () => {
-      const result = await persistGroupEdit(source, edit.group, kind);
+      const result = await persistGroupEdit(source, edit.group, op);
       const issues = [
         ...result.issues,
         ...result.removedParentIds.flatMap(id =>
@@ -78,10 +86,10 @@ export function createSession(source: DataSource) {
   }
 
   const queue = createEditQueue<TransactionEdit>({
-    persist: (edit, kind) =>
-      'group' in edit ? persistGroup(edit, kind) : persistFields(edit, kind),
+    persist: (edit, op) =>
+      edit.kind === 'membership' ? persistGroup(edit, op) : persistFields(edit, op),
     async recover(edit) {
-      if ('changes' in edit) {
+      if (edit.kind === 'fields') {
         return invalidateAfterWrite(() =>
           writer.refreshRows(edit.changes.map(({id}) => id)),
         );
@@ -94,7 +102,7 @@ export function createSession(source: DataSource) {
   const edits = {
     ...queue,
     save(edit: TransactionEdit) {
-      if ('group' in edit || edit.changes.length) {
+      if (edit.kind === 'membership' || edit.changes.length) {
         queue.save(edit);
       }
     },

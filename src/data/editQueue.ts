@@ -1,17 +1,17 @@
-import type {EditKind, WriteIssue} from './editChanges';
+import type {EditOp, WriteIssue} from './editChanges';
 
 interface Entry<Edit> {
-  kind: 'edit';
+  operation?: never;
   id: symbol;
   edit: Edit;
 }
 
 interface Save<Edit> {
-  kind: 'save';
+  operation: 'save';
   entry: Entry<Edit>;
 }
 
-type Job<Edit> = Save<Edit> | {kind: 'undo' | 'redo'; entry: Entry<Edit>};
+type Job<Edit> = Save<Edit> | {operation: 'undo' | 'redo'; entry: Entry<Edit>};
 type Redo<Edit> = Entry<Edit> | Save<Edit>;
 
 interface History<Edit> {
@@ -32,7 +32,7 @@ export interface EditResult<Edit> {
 }
 
 interface Completion<Edit> {
-  kind: EditKind;
+  operation: EditOp;
   label: string;
   result: EditResult<Edit>;
 }
@@ -59,7 +59,7 @@ type Event<Edit> =
   | {type: 'clearIssues'};
 
 interface Adapter<Edit> {
-  persist(edit: Edit, kind: EditKind): Promise<EditResult<Edit>>;
+  persist(edit: Edit, operation: EditOp): Promise<EditResult<Edit>>;
   recover(edit: Edit): Promise<WriteIssue[]>;
 }
 
@@ -70,24 +70,24 @@ function pendingJobs<Edit>(phase: Phase<Edit>, queued: Array<Job<Edit>>) {
 }
 
 export function pendingEdits<Edit>({phase, queued}: State<Edit>) {
-  return pendingJobs(phase, queued).map(({kind, entry: {id, edit}}) => ({
-    kind,
+  return pendingJobs(phase, queued).map(({operation, entry: {id, edit}}) => ({
+    operation,
     id,
     edit,
   }));
 }
 
 function isDraft<Edit>(item: Redo<Edit>): item is Save<Edit> {
-  return item.kind === 'save';
+  return item.operation === 'save';
 }
 
 function moveEntry<Edit>(
   {undo, redo}: History<Edit>,
-  {kind, entry}: Job<Edit>,
+  {operation, entry}: Job<Edit>,
   moved = entry,
   remaining?: Entry<Edit>,
 ): History<Edit> {
-  if (kind === 'undo') {
+  if (operation === 'undo') {
     return {
       undo: undo.flatMap(item =>
         item.id !== entry.id ? [item] : remaining ? [remaining] : [],
@@ -115,7 +115,7 @@ function recordSave<Edit>(
 export function projectedHistory<Edit>({phase, queued, history}: State<Edit>) {
   return pendingJobs(phase, queued).reduce(
     (current, job) =>
-      job.kind === 'save' ? recordSave(current, job.entry) : moveEntry(current, job),
+      job.operation === 'save' ? recordSave(current, job.entry) : moveEntry(current, job),
     history,
   );
 }
@@ -127,7 +127,7 @@ function queueReplay<Edit>(
 ): State<Edit> {
   const {history, queued} = state;
   const tail = queued.at(-1);
-  if (direction === 'undo' && tail?.kind === 'save') {
+  if (direction === 'undo' && tail?.operation === 'save') {
     return {
       ...state,
       history: {...history, redo: [...history.redo, tail]},
@@ -144,13 +144,13 @@ function queueReplay<Edit>(
   }
   if (
     tail &&
-    tail.kind !== 'save' &&
-    tail.kind !== direction &&
+    tail.operation !== 'save' &&
+    tail.operation !== direction &&
     tail.entry.id === item.id
   ) {
     return {...state, queued: queued.slice(0, -1)};
   }
-  return {...state, queued: [...queued, {kind: direction, entry: item}]};
+  return {...state, queued: [...queued, {operation: direction, entry: item}]};
 }
 
 function applyResult<Edit>(
@@ -162,19 +162,21 @@ function applyResult<Edit>(
     return {
       history,
       queued:
-        job.kind === 'save' ? queued.filter(item => item.entry.id !== entry.id) : queued,
+        job.operation === 'save'
+          ? queued.filter(item => item.entry.id !== entry.id)
+          : queued,
     };
   }
 
   const confirmed = {
     ...entry,
-    id: job.kind !== 'save' && remaining ? splitId : entry.id,
+    id: job.operation !== 'save' && remaining ? splitId : entry.id,
     edit: applied,
   };
   const updatedQueue = queued.map(item =>
     item.entry.id === entry.id ? {...item, entry: confirmed} : item,
   );
-  if (job.kind === 'save') {
+  if (job.operation === 'save') {
     return {history: recordSave(history, confirmed), queued: updatedQueue};
   }
 
@@ -193,7 +195,7 @@ function transition<Edit extends {label: string}>(
     case 'save':
       return {
         ...state,
-        queued: [...state.queued, {kind: 'save', entry: event.entry}],
+        queued: [...state.queued, {operation: 'save', entry: event.entry}],
         history: {...state.history, redo: []},
       };
     case 'replay':
@@ -208,7 +210,7 @@ function transition<Edit extends {label: string}>(
     case 'settled': {
       const {job, result} = event;
       const next = applyResult(state, event);
-      const completion = {kind: job.kind, label: job.entry.edit.label, result};
+      const completion = {operation: job.operation, label: job.entry.edit.label, result};
       if (!result.issues.length) {
         return {...state, ...next, phase: idle, completion};
       }
@@ -269,7 +271,7 @@ export function createEditQueue<Edit extends {label: string}>(adapter: Adapter<E
       dispatch({type: 'started', job});
 
       const result = await adapter
-        .persist(edit, job.kind)
+        .persist(edit, job.operation)
         .catch((error: unknown): EditResult<Edit> => ({
           issues: [{kind: 'unexpectedFailure', error}],
         }));
@@ -292,7 +294,7 @@ export function createEditQueue<Edit extends {label: string}>(adapter: Adapter<E
       };
     },
     save(edit: Edit) {
-      dispatch({type: 'save', entry: {kind: 'edit', id: Symbol(), edit}});
+      dispatch({type: 'save', entry: {id: Symbol(), edit}});
       void drain();
     },
     replay(direction: 'undo' | 'redo') {

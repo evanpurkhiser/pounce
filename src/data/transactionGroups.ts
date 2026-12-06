@@ -1,5 +1,5 @@
 import {existingGroupRef, type DataSource, type GroupRef, type Row} from './api';
-import type {EditKind, WriteIssue} from './editChanges';
+import type {EditOp, WriteIssue} from './editChanges';
 import {
   canGroupTransaction,
   describe,
@@ -102,10 +102,10 @@ async function planIntent(
 async function planReplay(
   source: DataSource,
   edit: GroupChange,
-  kind: EditKind,
+  op: EditOp,
 ): Promise<GroupPlan> {
   const [expected, target] =
-    kind === 'undo' ? [edit.after, edit.before] : [edit.before, edit.after];
+    op === 'undo' ? [edit.after, edit.before] : [edit.before, edit.after];
   const ids = [...new Set([...expected, ...target].flatMap(group => group.ids))];
   const initial = await readState(source, ids);
   const before = describe(
@@ -224,7 +224,7 @@ async function reconcileWrite(
 }
 
 function membershipChange(
-  kind: EditKind,
+  op: EditOp,
   from: GroupSnapshot[],
   to: GroupSnapshot[],
 ): GroupChange | undefined {
@@ -232,12 +232,12 @@ function membershipChange(
     return undefined;
   }
 
-  const [before, after] = kind === 'undo' ? [to, from] : [from, to];
+  const [before, after] = op === 'undo' ? [to, from] : [from, to];
   return {kind: 'membership', before, after};
 }
 
 function groupReceipt(
-  kind: EditKind,
+  op: EditOp,
   {initial, before, target}: GroupPlan,
   writtenParents: Row[],
   {history, visible, issues}: GroupWriteOutcome,
@@ -249,8 +249,8 @@ function groupReceipt(
   const visibleIds = new Set(visible.parents.map(row => row.id));
   const previousIds = new Set([...initial.parents, ...writtenParents].map(row => row.id));
   return {
-    applied: membershipChange(kind, before, after),
-    remaining: membershipChange(kind, after, target),
+    applied: membershipChange(op, before, after),
+    remaining: membershipChange(op, after, target),
     removedParentIds: [...previousIds].filter(id => !visibleIds.has(id)),
     rows: [...visible.members, ...visible.parents],
     bindings: history.flatMap(row => {
@@ -264,14 +264,14 @@ function groupReceipt(
 export async function persistGroupEdit(
   source: DataSource,
   edit: GroupEdit['group'],
-  kind: EditKind,
+  op: EditOp,
   bindings: ReadonlyMap<number, GroupRef> = new Map(),
 ) {
   const plan =
     edit.kind === 'membership'
-      ? await planReplay(source, edit, kind)
+      ? await planReplay(source, edit, op)
       : await planIntent(source, edit, bindings);
   const written = await writeGroups(source, plan.initial, planWrites(plan));
   const outcome = await reconcileWrite(source, plan, written);
-  return groupReceipt(kind, plan, written.parents, outcome);
+  return groupReceipt(op, plan, written.parents, outcome);
 }

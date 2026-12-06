@@ -28,6 +28,7 @@ export interface GroupChange {
 }
 
 export interface GroupEdit {
+  kind: 'membership';
   label: string;
   group: GroupIntent | GroupChange;
   selection?: string[];
