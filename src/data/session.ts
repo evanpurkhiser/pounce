@@ -1,8 +1,9 @@
 import {QueryClient} from '@tanstack/react-query';
 
-import type {DataSource} from './api';
+import type {DataSource, Row} from './api';
 import {partitionReplay, type Edit, type EditKind} from './editChanges';
-import {createEditQueue, type EditResult} from './editQueue';
+import {createEditQueue, pendingEdits, type EditResult} from './editQueue';
+import {projectRows} from './transactionProjection';
 import {createTransactionRows} from './transactionRows';
 import {createTransactionWriter} from './transactionWrites';
 
@@ -27,7 +28,7 @@ export function createSession(source: DataSource) {
     );
   }
 
-  async function persistFields(edit: Edit, kind: EditKind): Promise<EditResult> {
+  async function persistFields(edit: Edit, kind: EditKind): Promise<EditResult<Edit>> {
     const receipt = await invalidateAfterWrite(() => writer.persist(edit, kind));
     const {written, issues} = receipt;
     if (kind === 'save') {
@@ -46,11 +47,22 @@ export function createSession(source: DataSource) {
     };
   }
 
-  const edits = createEditQueue({
+  const queue = createEditQueue<Edit>({
     persist: persistFields,
     recover: edit =>
       invalidateAfterWrite(() => writer.refreshRows(edit.changes.map(({id}) => id))),
   });
+  const edits = {
+    ...queue,
+    save(edit: Edit) {
+      if (edit.changes.length) {
+        queue.save(edit);
+      }
+    },
+    project(rows: Row[], state = queue.getState()) {
+      return projectRows(pendingEdits(state), rows);
+    },
+  };
   return {source, query, rows, loadPage, applyPages, edits};
 }
 
