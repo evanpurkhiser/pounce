@@ -1,31 +1,46 @@
-import {Group} from 'lucide-react';
+import {Group, Ungroup} from 'lucide-react';
 
 import type {Row} from '../data/api';
-import {canGroupSelection, groupIntent, type GroupEdit} from '../data/groupMembership';
+import {
+  canChangeGroupMembership,
+  canGroupSelection,
+  groupIntent,
+  type GroupEdit,
+} from '../data/groupMembership';
 import type {CommandItem} from '../ui/commandSearch';
 import {shortcuts} from '../ui/shortcuts';
 
 export function groupCommands(
   rows: Row[],
   save: (edit: GroupEdit) => void,
-): Array<CommandItem & {shortcut: typeof shortcuts.group}> {
-  if (!canGroupSelection(rows) || rows.some(row => row.is_group_parent)) {
-    return [];
-  }
-
-  return [
+): Array<CommandItem & {shortcut: typeof shortcuts.group | typeof shortcuts.ungroup}> {
+  const actions = [
     {
-      id: 'group',
-      group: 'Transactions',
-      shortcut: shortcuts.group,
+      kind: 'group',
       label: 'Group transactions',
+      completion: 'Grouped transactions',
       icon: Group,
-      invoke: () =>
-        save({
-          kind: 'membership',
-          label: 'Grouped transactions',
-          group: groupIntent('group', rows),
-        }),
+      targets:
+        canGroupSelection(rows) && rows.every(row => !row.is_group_parent) ? rows : [],
     },
-  ];
+    {
+      kind: 'ungroup',
+      label: 'Ungroup transactions',
+      completion: 'Ungrouped transactions',
+      icon: Ungroup,
+      targets: rows.filter(canChangeGroupMembership),
+    },
+  ] as const;
+
+  return actions
+    .filter(({targets}) => targets.length > 0)
+    .map(({kind, label, completion, icon, targets}) => ({
+      id: kind,
+      group: 'Transactions',
+      shortcut: shortcuts[kind],
+      label,
+      icon,
+      invoke: () =>
+        save({kind: 'membership', label: completion, group: groupIntent(kind, targets)}),
+    }));
 }
