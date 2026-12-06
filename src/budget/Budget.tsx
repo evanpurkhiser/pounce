@@ -4,6 +4,7 @@ import {useQuery} from '@tanstack/react-query';
 import {ChevronRight} from 'lucide-react';
 
 import {monthRange, money, shiftMonth, type Metadata} from '../data/api';
+import {categoriesFor} from '../data/categories';
 import {message, type Session} from '../data/session';
 import ui from '../ui/ui.module.css';
 
@@ -20,24 +21,13 @@ type BudgetNode = BudgetRow & {children?: BudgetRow[]};
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
 
 function groupTargets(rows: BudgetRow[], metadata?: Metadata): BudgetNode[] {
-  const groups = metadata?.categories.filter(category => category.group) ?? [];
-  const parents = new Map(
-    groups.flatMap(group => {
-      const members = group.members ?? [];
-      return members.map(id => [id, Number(group.id)] as const);
-    }),
-  );
-  const groupIds = new Set(groups.map(group => Number(group.id)));
+  const categories = categoriesFor(metadata?.categories);
   const nodes: BudgetNode[] = [];
 
   for (const periodRows of Map.groupBy(rows, row => row.period).values()) {
     const byCategory = new Map(periodRows.map(row => [row.categoryId, row]));
-    const children = Map.groupBy(
-      periodRows.filter(row => parents.has(row.categoryId)),
-      row => parents.get(row.categoryId),
-    );
-    for (const group of groups) {
-      const categoryId = Number(group.id);
+    const children = Map.groupBy(periodRows, row => categories.parentOf(row.categoryId));
+    for (const categoryId of categories.groupIds) {
       const totals = byCategory.get(categoryId);
       const members = children.get(categoryId) ?? [];
       if (!totals && !members.length) {
@@ -56,11 +46,8 @@ function groupTargets(rows: BudgetRow[], metadata?: Metadata): BudgetNode[] {
       });
     }
 
-    nodes.push(
-      ...periodRows.filter(
-        row => !parents.has(row.categoryId) && !groupIds.has(row.categoryId),
-      ),
-    );
+    const topLevel = children.get(undefined) ?? [];
+    nodes.push(...topLevel.filter(row => !categories.groupIds.has(row.categoryId)));
   }
 
   return nodes;
@@ -140,9 +127,7 @@ export const Budget = memo(function Budget({
   const formatBudget = (amount: number) => money(amount, currency, 0);
 
   function budgetItem(row: BudgetRow) {
-    const label =
-      metadata?.categories.find(choice => Number(choice.id) === row.categoryId)?.label ??
-      `Category ${row.categoryId}`;
+    const label = categoriesFor(metadata?.categories).nameOf(row.categoryId);
     return (
       <>
         <span className={styles.budgetAmount}>

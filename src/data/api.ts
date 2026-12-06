@@ -1,6 +1,8 @@
 import {getLocalTimeZone, parseDate, today} from '@internationalized/date';
 import {LunchMoneyClient, type components} from '@lunch-money/lunch-money-js-v2';
 
+import {createCategories, type Categories} from './categories';
+
 type Schema = components['schemas'];
 export type Row = Schema['transactionObject'];
 export type Patch = Partial<
@@ -20,13 +22,12 @@ export interface Choice {
   aliases?: string[];
   group?: boolean;
   groupLabel?: string;
-  members?: number[];
 }
 export type TagChoice = Pick<Choice, 'id' | 'label'> & {
   color?: string;
 };
 export interface Metadata {
-  categories: Choice[];
+  categories: Categories;
   tags: TagChoice[];
   accounts: Choice[];
   currency: string;
@@ -134,7 +135,6 @@ export interface DataSource {
   update(items: Array<Update & {addTags?: number[]}>): Promise<Row[]>;
 }
 
-export const uncategorized = {id: '0', label: 'Uncategorized'};
 export const cash = {id: 'cash', label: 'Cash'};
 
 function tagColor(value?: string | null) {
@@ -178,30 +178,15 @@ export function liveSource(
         read.plaidAccounts.getAll(),
         read.budgets.getSettings(),
       ]);
-      const categoryChoice = (
-        category: {id: number; name: string},
-        groupLabel?: string,
-      ): Choice => ({
-        id: String(category.id),
-        label: category.name,
-        groupLabel,
-        aliases: groupLabel ? [groupLabel] : undefined,
-      });
+      const categoryTree = categories.map(({id, name, is_group, children}) => ({
+        id,
+        name,
+        children: is_group ? (children ?? []) : undefined,
+      }));
       return {
         currency: user.primary_currency,
         cadence: settings.budget_period_granularity,
-        categories: [
-          uncategorized,
-          ...categories.flatMap(category => [
-            {
-              ...categoryChoice(category),
-              group: category.is_group,
-              members: category.children?.map(child => child.id),
-            },
-            ...(category.children?.map(child => categoryChoice(child, category.name)) ??
-              []),
-          ]),
-        ],
+        categories: createCategories(categoryTree),
         tags: tags.map(tag => ({
           id: String(tag.id),
           label: tag.name,

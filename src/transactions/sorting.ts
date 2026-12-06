@@ -1,4 +1,5 @@
 import type {Metadata, Row, TagChoice} from '../data/api';
+import {categoriesFor} from '../data/categories';
 
 const dateColumn = {
   id: 'date',
@@ -61,12 +62,7 @@ export const defaultSort: SortDescriptor = {
 const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
 
 export function categoryName(row: Row, metadata?: Metadata) {
-  return (
-    metadata?.categories.find(item => item.id === String(row.category_id ?? 0))?.label ??
-    (typeof row.category_id !== 'number'
-      ? 'Uncategorized'
-      : `Category ${row.category_id}`)
-  );
+  return categoriesFor(metadata?.categories).nameOf(row.category_id);
 }
 
 export function transactionTags(row: Row, metadata?: Metadata): TagChoice[] {
