@@ -22,6 +22,12 @@
 .grid tbody {
   row-rule: var(--grid-rule);
 }
+.grid tbody[data-suspended] {
+  pointer-events: none;
+}
+.grid tbody[data-suspended] [data-editing='true'] > form {
+  pointer-events: auto;
+}
 .grid tr:not([data-empty]) {
   column-rule: var(--grid-rule);
 }

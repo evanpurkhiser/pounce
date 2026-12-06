@@ -180,9 +180,7 @@ test('date and tags open at their cells for a single row', async ({page}) => {
   }
 });
 
-test('switching cell editors restores focus to the latest trigger row', async ({
-  page,
-}) => {
+test('dismissing cell editors restores focus to their trigger rows', async ({page}) => {
   await ready(page);
   const first = row(page, 1);
   const second = row(page, 2);
@@ -191,10 +189,13 @@ test('switching cell editors restores focus to the latest trigger row', async ({
 
   await category.click();
   await expect(category).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(category).toHaveAttribute('aria-expanded', 'false');
+  await expect(first).toBeFocused();
+
   await tags.click();
   const tagPicker = page.getByRole('dialog', {name: 'Set tags', exact: true});
   await expect(tagPicker.getByRole('combobox', {name: 'Search tags'})).toBeFocused();
-  await expect(category).toHaveAttribute('aria-expanded', 'false');
   await expect(tags).toHaveAttribute('aria-expanded', 'true');
 
   await page.keyboard.press('Escape');
@@ -241,6 +242,41 @@ test('editable cells and selection respond to clicks in the cell padding', async
   const selector = target.locator('[data-editor-cell=selection]');
   await selector.click({position: {x: 2, y: 2}});
   await expect(target).toHaveAttribute('aria-selected', 'true');
+});
+
+test('transaction cells suspend pointer interaction while an editor is open', async ({
+  page,
+}) => {
+  await ready(page);
+  const target = row(page, 1);
+  const payee = target.locator('[data-editor-cell=payee] button');
+  const payeeEditor = page.getByRole('combobox', {name: 'Payee', exact: true});
+
+  for (const [key, editor] of [
+    ['N', target.getByRole('textbox', {name: 'Note'})],
+    ['C', dialog(page).getByRole('combobox', {name: 'Search categories'})],
+  ] as const) {
+    await target.focus();
+    await page.keyboard.press(key);
+    await expect(editor).toBeFocused();
+    await editor.click();
+
+    const bounds = (await payee.boundingBox())!;
+    const x = bounds.x + bounds.width / 2;
+    const y = bounds.y + bounds.height / 2;
+    await page.mouse.move(x, y);
+    await expect(payee).toHaveCSS('text-decoration-line', 'none');
+
+    await page.mouse.click(x, y);
+    await expect(editor).toBeHidden();
+    await expect(payeeEditor).toBeHidden();
+
+    await payee.hover();
+    await expect(payee).toHaveCSS('text-decoration-line', 'underline');
+  }
+
+  await payee.click();
+  await expect(payeeEditor).toBeFocused();
 });
 
 test('the inline note editor grows over the grid without moving rows', async ({page}) => {
