@@ -1,6 +1,6 @@
 import {useLayoutEffect, useRef, useState} from 'react';
 
-import type {Row} from '../data/api';
+import {canEditRow, transactionRef, type Row, type TransactionRef} from '../data/api';
 import {draftChange} from '../data/editChanges';
 import type {RowPatch} from '../editors/TransactionEditor';
 import {
@@ -29,31 +29,41 @@ export type Overlay =
         | 'connect';
     }
   | {kind: 'facet'; facet: MultiValueFacet}
-  | {kind: 'edit'; field: Field; ids: number[]};
+  | {kind: 'edit'; field: Field; ids: TransactionRef[]};
 
 type WorkspaceSurface =
   | {
       kind: 'palette';
       overlay: Overlay;
-      origin: {element: HTMLElement | null; rowId?: number};
+      origin: {element: HTMLElement | null; target?: TransactionRef};
     }
-  | {kind: 'inline'; id: number; field: InlineEditorField}
-  | {kind: 'cell'; id: number; field: CellEditorField; anchor: HTMLElement};
+  | {kind: 'inline'; id: TransactionRef; field: InlineEditorField}
+  | {kind: 'cell'; id: TransactionRef; field: CellEditorField; anchor: HTMLElement};
 
 export function useWorkspaceSurfaces(data: WorkspaceData) {
   const {
     metadata,
+    edits,
     view: {visible, sort},
   } = data;
   const [surface, setSurface] = useState<WorkspaceSurface>();
+  const restorePaletteOrigin = useRef(true);
   const commandButton = useRef<HTMLButtonElement>(null);
   const pendingFocus = useRef<() => HTMLElement | null>(undefined);
   const palette = surface?.kind === 'palette' ? surface : undefined;
   const overlay = palette?.overlay;
   const rowEditor = surface?.kind === 'palette' ? undefined : surface;
-  const editorRow = rowEditor && visible.find(row => row.id === rowEditor.id);
+  const editorRow =
+    rowEditor && visible.find(row => transactionRef(row) === rowEditor.id);
   const suspended = Boolean(palette) || Boolean(editorRow);
-  const grid = useTransactionGrid(visible, suspended, commandButton, metadata);
+  const grid = useTransactionGrid(
+    visible,
+    suspended,
+    commandButton,
+    metadata,
+    edits.restoringSelection,
+    edits.busy,
+  );
 
   useLayoutEffect(() => {
     grid.endRange();
@@ -80,24 +90,31 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     }
 
     return (
-      grid.rowElement(origin?.rowId) ??
+      grid.rowElement(visible.find(row => transactionRef(row) === origin?.target)?.id) ??
       grid.rowElement(grid.active) ??
       commandButton.current
     );
   }
 
   function open(next: Overlay) {
+    restorePaletteOrigin.current = true;
+    const focused = grid.focusedTransaction();
     const origin = palette?.origin ?? {
       element:
         document.activeElement instanceof HTMLElement ? document.activeElement : null,
-      rowId: grid.focusedTransaction()?.id,
+      target: focused && transactionRef(focused),
     };
     setSurface({kind: 'palette', overlay: next, origin});
   }
 
-  function close() {
-    pendingFocus.current = restoreFocus;
+  function dismiss(restore: boolean) {
+    restorePaletteOrigin.current = restore;
+    pendingFocus.current = restore ? restoreFocus : undefined;
     setSurface(current => (current === palette ? undefined : current));
+  }
+
+  function close() {
+    dismiss(true);
   }
 
   return {
@@ -109,7 +126,9 @@ export function useWorkspaceSurfaces(data: WorkspaceData) {
     grid,
     commandButton,
     setSurface,
-    restoreFocus,
+    restoreFocus: () =>
+      restorePaletteOrigin.current ? restoreFocus() : (false as const),
+    dismiss,
     open,
     close,
   };
@@ -140,25 +159,28 @@ export function workspaceEditors(data: WorkspaceData, surfaces: WorkspaceSurface
     });
   }
 
-  function showEditor(field: Field, rows: Row[]) {
+  function showEditor(field: Field, candidates: Row[]) {
+    const rows = candidates.filter(canEditRow);
     if (!rows.length) {
       return;
     }
 
     if (rows.length === 1 && !palette) {
-      const [{id}] = rows;
+      const [row] = rows;
+      const {id} = row;
+      const target = transactionRef(row);
       const anchor = grid.revealEditorCell(id, field);
       if (anchor) {
         setSurface(
           isCellEditorField(field)
-            ? {kind: 'cell', id, field, anchor}
-            : {kind: 'inline', id, field},
+            ? {kind: 'cell', id: target, field, anchor}
+            : {kind: 'inline', id: target, field},
         );
         return;
       }
     }
 
-    open({kind: 'edit', field, ids: rows.map(row => row.id)});
+    open({kind: 'edit', field, ids: rows.map(transactionRef)});
   }
 
   function closeRowEditor(restoreFocus = true) {

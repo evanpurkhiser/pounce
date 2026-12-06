@@ -10,7 +10,13 @@ import {
   type RefObject,
 } from 'react';
 
-import {money, type Metadata, type Row} from '../data/api';
+import {
+  money,
+  transactionRef,
+  type Metadata,
+  type Row,
+  type TransactionRef,
+} from '../data/api';
 
 import {
   emptySelection,
@@ -121,24 +127,51 @@ function verticalDestination(
   return {id: order[next], fromFirstRow: index === 0};
 }
 
-function useGridSelection(order: number[], visible: Set<number>) {
+function useGridSelection(rows: Row[], retainSelection: boolean) {
   const [selection, setSelection] = useState(emptySelection);
-  const selected = useMemo(
-    () => selectedKeys(restrictSelection(selection, visible)),
-    [selection, visible],
+  const keysById = useMemo(
+    () => new Map(rows.map(row => [row.id, String(transactionRef(row))])),
+    [rows],
   );
+  const order = useMemo(() => [...keysById.values()], [keysById]);
+  const visible = useMemo(() => new Set(order), [order]);
+  const selected = useMemo(() => {
+    const keys = selectedKeys(selection);
+    return new Set([...keysById].flatMap(([id, key]) => (keys.has(key) ? [id] : [])));
+  }, [selection, keysById]);
   useLayoutEffect(() => {
-    setSelection(previous => restrictSelection(previous, visible));
-  }, [visible]);
+    if (!retainSelection) {
+      setSelection(previous => restrictSelection(previous, visible));
+    }
+  }, [visible, retainSelection, selection]);
 
-  function toggleTransaction(id: number, extend = false) {
-    setSelection(previous =>
-      extend ? selectRange(previous, order, id, id, false) : toggleRow(previous, id),
-    );
+  function extend(from: number, to: number, moving: boolean) {
+    const start = keysById.get(from);
+    const end = keysById.get(to);
+    if (start !== undefined && end !== undefined) {
+      setSelection(previous => selectRange(previous, order, start, end, moving));
+    }
+  }
+
+  function toggleTransaction(id: number, extendRange = false) {
+    const key = keysById.get(id);
+    if (key === undefined) {
+      return;
+    }
+
+    if (extendRange) {
+      extend(id, id, false);
+    } else {
+      setSelection(previous => toggleRow(previous, key));
+    }
   }
 
   function selectAll(active: number | undefined) {
-    setSelection({independent: new Set(order), range: new Set(), anchor: active});
+    setSelection({
+      independent: visible,
+      range: new Set(),
+      anchor: active === undefined ? undefined : keysById.get(active),
+    });
   }
 
   function toggleAll(active: number | undefined) {
@@ -168,23 +201,29 @@ function useGridSelection(order: number[], visible: Set<number>) {
     toggleAll,
     endRange,
     clearSelection,
-    extend: (from: number, to: number, additive: boolean) =>
-      setSelection(previous => selectRange(previous, order, from, to, additive)),
+    extend,
+    restoreSelection: (keys: string[]) =>
+      setSelection({independent: new Set(keys), range: new Set()}),
   };
 }
 
 function useGridFocus(
+  rows: Row[],
   order: number[],
   visible: Set<number>,
   suspended: boolean,
   fallback: RefObject<HTMLElement | null>,
+  saving: boolean,
 ) {
   const [active, setActive] = useState<number>();
   const [hasFocus, setHasFocus] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const tabStop = useRef<HTMLElement | null>(null);
-  const rowToRestore = useRef<number>(undefined);
+  const rowToRestore = useRef<TransactionRef>(undefined);
+  const pendingFocus = useRef<TransactionRef>(undefined);
+  const focusVersion = useRef(0);
   const previousOrder = useRef<number[]>([]);
+  const previousRefs = useRef(new Map<number, TransactionRef>());
   const rowElement = useCallback(
     (id?: number) =>
       id === undefined
@@ -241,14 +280,26 @@ function useGridFocus(
 
     if (active !== undefined && !visible.has(active)) {
       const index = previousOrder.current.indexOf(active);
-      const next = order[Math.min(Math.max(0, index), order.length - 1)];
+      const key = previousRefs.current.get(active);
+      const replacement = rows.find(row => transactionRef(row) === key);
+      const next =
+        replacement?.id ?? order[Math.min(Math.max(0, index), order.length - 1)];
       setActive(next);
 
-      if (!suspended && (hasFocus || ref.current?.contains(document.activeElement))) {
+      const focused = document.activeElement;
+      if (
+        !suspended &&
+        (hasFocus ||
+          ref.current?.contains(focused) ||
+          (replacement && focused === document.body))
+      ) {
+        const version = focusVersion.current;
         requestAnimationFrame(() => {
+          const current = document.activeElement;
           if (
-            document.activeElement === document.body ||
-            ref.current?.contains(document.activeElement)
+            version === focusVersion.current &&
+            (current === document.body ||
+              (current === focused && ref.current?.contains(current)))
           ) {
             focusRow(next);
           }
@@ -256,7 +307,8 @@ function useGridFocus(
       }
     }
     previousOrder.current = order;
-  }, [visible, active, hasFocus, suspended, order]);
+    previousRefs.current = new Map(rows.map(row => [row.id, transactionRef(row)]));
+  }, [visible, active, hasFocus, suspended, order, rows]);
 
   useLayoutEffect(() => {
     const id = rowToRestore.current;
@@ -265,8 +317,26 @@ function useGridFocus(
     }
 
     rowToRestore.current = undefined;
-    focusTarget(rowElement(id) ?? fallback.current);
-  }, [suspended, fallback, rowElement]);
+    const row = rows.find(row => transactionRef(row) === id);
+    focusTarget(rowElement(row?.id) ?? fallback.current);
+  }, [suspended, fallback, rowElement, rows]);
+
+  useLayoutEffect(() => {
+    const target = pendingFocus.current;
+    if (suspended || target === undefined) {
+      return;
+    }
+
+    const row = rows.find(row => transactionRef(row) === target);
+    if (row || !saving) {
+      pendingFocus.current = undefined;
+    }
+    if (row) {
+      focusTarget(rowElement(row.id));
+    } else if (!saving && document.activeElement === document.body) {
+      focusTarget(fallback.current);
+    }
+  }, [suspended, rows, saving, rowElement, fallback]);
 
   function onFocusCapture(event: FocusEvent<HTMLDivElement>) {
     const target = event.target;
@@ -274,6 +344,7 @@ function useGridFocus(
       return;
     }
 
+    focusVersion.current++;
     setHasFocus(true);
     setActive(rowId(target));
 
@@ -301,7 +372,10 @@ function useGridFocus(
     ref,
     rowElement,
     revealEditorCell,
-    restoreRowFocus: (id: number) => {
+    focusWhenVisible: (target: TransactionRef) => {
+      pendingFocus.current = target;
+    },
+    restoreRowFocus: (id: TransactionRef) => {
       rowToRestore.current = id;
     },
     tableElement,
@@ -322,11 +396,13 @@ export function useTransactionGrid(
   suspended: boolean,
   fallback: RefObject<HTMLElement | null>,
   metadata: Metadata | undefined,
+  retainSelection: boolean,
+  saving: boolean,
 ) {
   const order = useMemo(() => rows.map(row => row.id), [rows]);
   const visible = useMemo(() => new Set(order), [order]);
-  const selection = useGridSelection(order, visible);
-  const focus = useGridFocus(order, visible, suspended, fallback);
+  const selection = useGridSelection(rows, retainSelection);
+  const focus = useGridFocus(rows, order, visible, suspended, fallback, saving);
   const {
     active,
     hasFocus,
@@ -471,7 +547,9 @@ export function useTransactionGrid(
       if (tags.length) {
         lines.push(`tagged as ${tags.join(' ')}`);
       }
-      lines.push(`txn:${row.id}`);
+      if (row.id > 0) {
+        lines.push(`txn:${row.id}`);
+      }
       return lines.join('\n');
     });
 
@@ -556,6 +634,7 @@ export function useTransactionGrid(
     selectedRows,
     rowElement,
     revealEditorCell: focus.revealEditorCell,
+    focusWhenVisible: focus.focusWhenVisible,
     restoreRowFocus: focus.restoreRowFocus,
     focusRow,
     focusTarget,
@@ -576,6 +655,7 @@ export function useTransactionGrid(
     },
     endRange: selection.endRange,
     clearSelection,
+    restoreSelection: selection.restoreSelection,
     reset,
     toggleRow: toggleTransaction,
     toggleAll: () => selection.toggleAll(active),
