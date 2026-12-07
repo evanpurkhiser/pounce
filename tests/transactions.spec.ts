@@ -136,6 +136,7 @@ test('one selected row opens a searchable category dropdown at its cell', async 
   });
 
   await test.step('Search and save through the cell button', async () => {
+    await selected.getByRole('checkbox').uncheck();
     await category.getByRole('button').click();
     await expect(search).toBeFocused();
     for (const prefix of ['di', 'din']) {
@@ -180,7 +181,9 @@ test('date and tags open at their cells for a single row', async ({page}) => {
   }
 });
 
-test('dismissing cell editors restores focus to their trigger rows', async ({page}) => {
+test('switching cell editors restores focus to the latest trigger row', async ({
+  page,
+}) => {
   await ready(page);
   const first = row(page, 1);
   const second = row(page, 2);
@@ -189,13 +192,10 @@ test('dismissing cell editors restores focus to their trigger rows', async ({pag
 
   await category.click();
   await expect(category).toHaveAttribute('aria-expanded', 'true');
-  await page.keyboard.press('Escape');
-  await expect(category).toHaveAttribute('aria-expanded', 'false');
-  await expect(first).toBeFocused();
-
   await tags.click();
   const tagPicker = page.getByRole('dialog', {name: 'Set tags', exact: true});
   await expect(tagPicker.getByRole('combobox', {name: 'Search tags'})).toBeFocused();
+  await expect(category).toHaveAttribute('aria-expanded', 'false');
   await expect(tags).toHaveAttribute('aria-expanded', 'true');
 
   await page.keyboard.press('Escape');
@@ -244,37 +244,40 @@ test('editable cells and selection respond to clicks in the cell padding', async
   await expect(target).toHaveAttribute('aria-selected', 'true');
 });
 
-test('transaction cells suspend pointer interaction while an editor is open', async ({
+test('checked transaction rows suspend pointer interaction on their cells', async ({
   page,
 }) => {
   await ready(page);
   const target = row(page, 1);
+  const checkbox = target.getByRole('checkbox');
   const payee = target.locator('[data-editor-cell=payee] button');
-  const payeeEditor = page.getByRole('combobox', {name: 'Payee', exact: true});
+  const payeeEditor = target.getByRole('combobox', {name: 'Payee', exact: true});
+  await checkbox.check();
 
-  for (const [key, editor] of [
-    ['N', target.getByRole('textbox', {name: 'Note'})],
-    ['C', dialog(page).getByRole('combobox', {name: 'Search categories'})],
-  ] as const) {
-    await target.focus();
-    await page.keyboard.press(key);
-    await expect(editor).toBeFocused();
-    await editor.click();
+  const otherPayee = row(page, 2).locator('[data-editor-cell=payee] button');
+  await otherPayee.hover();
+  await expect(otherPayee).toHaveCSS('text-decoration-line', 'underline');
 
+  await test.step('Ignore pointer input on the checked payee cell', async () => {
     const bounds = (await payee.boundingBox())!;
     const x = bounds.x + bounds.width / 2;
     const y = bounds.y + bounds.height / 2;
     await page.mouse.move(x, y);
     await expect(payee).toHaveCSS('text-decoration-line', 'none');
-
     await page.mouse.click(x, y);
-    await expect(editor).toBeHidden();
+    await expect(checkbox).toBeChecked();
     await expect(payeeEditor).toBeHidden();
+  });
 
-    await payee.hover();
-    await expect(payee).toHaveCSS('text-decoration-line', 'underline');
-  }
+  await target.focus();
+  await page.keyboard.press('P');
+  await expect(payeeEditor).toBeFocused();
+  await payeeEditor.click();
+  await page.keyboard.press('Escape');
 
+  await checkbox.uncheck();
+  await payee.hover();
+  await expect(payee).toHaveCSS('text-decoration-line', 'underline');
   await payee.click();
   await expect(payeeEditor).toBeFocused();
 });
