@@ -70,7 +70,6 @@ type GridActions = Pick<GridInteraction, 'toggleRow' | 'toggleAll'> & {
 type GridProps = Omit<GridActions, 'toggleRow' | 'toggleAll'> & {
   rows: Row[];
   interaction: GridInteraction;
-  suspended: boolean;
   editor?:
     | InlineEditor
     | (CellEditorTarget & {
@@ -205,7 +204,6 @@ const TransactionTable = memo(function TransactionTable({
   rows,
   selected,
   actions,
-  suspended,
   inlineEditor,
   editorTriggers,
   metadata,
@@ -293,7 +291,7 @@ const TransactionTable = memo(function TransactionTable({
           })}
         </tr>
       </thead>
-      <tbody role="rowgroup" data-suspended={suspended || undefined}>
+      <tbody role="rowgroup">
         {tableRows.map(row => (
           <TransactionRow
             key={row.id}

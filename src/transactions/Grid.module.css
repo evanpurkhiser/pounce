@@ -22,12 +22,6 @@
 .grid tbody {
   row-rule: var(--grid-rule);
 }
-.grid tbody[data-suspended] {
-  pointer-events: none;
-}
-.grid tbody[data-suspended] [data-editing='true'] > form {
-  pointer-events: auto;
-}
 .grid tr:not([data-empty]) {
   column-rule: var(--grid-rule);
 }
@@ -54,6 +48,11 @@
 }
 .grid tr[aria-selected='true'] {
   background: var(--selection);
+  pointer-events: none;
+}
+.grid tr[aria-selected='true'] > [data-editor-cell='selection'],
+.grid tr[aria-selected='true'] > [data-editing='true'] > form {
+  pointer-events: auto;
 }
 /* Center the focus lines on the row dividers. */
 .grid tr:focus-within::after {
