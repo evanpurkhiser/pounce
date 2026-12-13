@@ -40,6 +40,15 @@ The OAuth client registration must include `offline_access`.
 Live connections require browser storage
 and Web Locks support in a secure context.
 
+## Error monitoring
+
+Set `VITE_SENTRY_DSN` to the public client key for the
+[Pounce Sentry project](https://evan-purkhiser.sentry.io/settings/projects/pounce/keys/)
+when building a monitored deployment.
+Configure `SENTRY_AUTH_TOKEN` in the build environment to upload source maps
+and associate events with the build's release.
+The Vite plugin keeps the maps out of the deployable assets.
+
 ## Develop
 
 Run `npx playwright install chromium` once,
