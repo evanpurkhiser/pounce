@@ -1,4 +1,5 @@
 import compression from '@polka/compression';
+import {sentryVitePlugin} from '@sentry/bundler-plugins/vite';
 import react from '@vitejs/plugin-react';
 import {defineConfig, loadEnv} from 'vite';
 
@@ -15,6 +16,7 @@ export default defineConfig(({command, isPreview, mode}) => {
     );
   }
 
+  const {SENTRY_AUTH_TOKEN: sentryAuthToken} = loadEnv(mode, '.', 'SENTRY_');
   const remote = command === 'serve' && mode === 'remote';
 
   return {
@@ -30,6 +32,15 @@ export default defineConfig(({command, isPreview, mode}) => {
           server.middlewares.use(compression());
         },
       },
+      command === 'build' &&
+        Boolean(sentryAuthToken) &&
+        sentryVitePlugin({
+          org: 'evan-purkhiser',
+          project: 'pounce',
+          authToken: sentryAuthToken,
+          telemetry: false,
+          sourcemaps: {delete: true},
+        }),
     ],
   };
 });

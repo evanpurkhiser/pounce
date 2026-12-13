@@ -1,4 +1,5 @@
 import {LunchMoneyClient} from '@lunch-money/lunch-money-js-v2';
+import {logger} from '@sentry/react';
 import * as oauth from 'oauth4webapi';
 import * as z from 'zod/mini';
 
@@ -28,11 +29,14 @@ const budgetIdentity = z.object({
   budget_name: z.string().check(z.trim(), z.minLength(1)),
 });
 
+const userIdentity = z.pick(budgetIdentity, {id: true});
+
 const storedConnection = z.object({
   id: z.string().check(z.minLength(1)),
   accessToken: z.string().check(z.minLength(1)),
   refreshToken: z.string().check(z.minLength(1)),
   refreshAt: z.number(),
+  userId: z.optional(z.int()),
   budgetName: z.string().check(z.minLength(1)),
 });
 
@@ -180,6 +184,8 @@ export function createOAuthFetch(
   connection: OAuthConnection,
   onReconnect: (error: OAuthReconnectError) => void,
 ) {
+  let userId = connection.userId;
+
   async function token(rejectedToken?: string) {
     try {
       return await accessTokenFor(connection, rejectedToken);
@@ -189,6 +195,40 @@ export function createOAuthFetch(
       }
       throw error;
     }
+  }
+
+  async function sendWithToken(request: Request, accessToken: string) {
+    const headers = new Headers(request.headers);
+    headers.set('Authorization', `Bearer ${accessToken}`);
+
+    const response = await fetch(new Request(request, {headers}));
+    if (!response.ok && response.status !== 403) {
+      return response;
+    }
+
+    const path = new URL(request.url).pathname;
+    if (userId === undefined && response.ok && path === '/v2/me') {
+      const identity: unknown = await response
+        .clone()
+        .json()
+        .catch(() => null);
+      userId = z.safeParse(userIdentity, identity).data?.id;
+    }
+
+    const attributes = {
+      'http.request.method': request.method,
+      'http.response.status_code': response.status,
+      'url.path': path.replaceAll(/\/\d+(?=\/|$)/g, '/:id'),
+      'user.id': userId?.toString(),
+    };
+
+    if (response.ok) {
+      logger.info('Lunch Money API request succeeded', attributes);
+    } else {
+      logger.warn('Lunch Money API request forbidden', attributes);
+    }
+
+    return response;
   }
 
   return async (request: Request) => {
@@ -203,12 +243,6 @@ export function createOAuthFetch(
     await response.body?.cancel();
     return sendWithToken(request, await token(accessToken));
   };
-}
-
-function sendWithToken(request: Request, accessToken: string) {
-  const headers = new Headers(request.headers);
-  headers.set('Authorization', `Bearer ${accessToken}`);
-  return fetch(new Request(request, {headers}));
 }
 
 async function discover() {
@@ -307,8 +341,11 @@ async function exchange(callback: URL): Promise<OAuthConnection> {
       baseUrl: alphaApi,
       signal: AbortSignal.timeout(requestTimeout),
     });
-    const {budget_name: budgetName} = z.parse(budgetIdentity, await api.user.getMe());
-    const connection = {...tokens, budgetName, id: crypto.randomUUID()};
+    const {id: userId, budget_name: budgetName} = z.parse(
+      budgetIdentity,
+      await api.user.getMe(),
+    );
+    const connection = {...tokens, budgetName, userId, id: crypto.randomUUID()};
     try {
       localStorage.setItem(connectionKey, JSON.stringify(connection));
     } catch (error) {
