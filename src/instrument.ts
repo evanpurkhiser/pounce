@@ -15,7 +15,7 @@ if (dsn) {
       stackFrameVariables: false,
     },
     maxBreadcrumbs: 0,
-    tracesSampleRate: 0.1,
+    tracesSampleRate: 1,
     tracePropagationTargets: [],
   });
 }
