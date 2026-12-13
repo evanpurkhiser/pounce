@@ -256,7 +256,15 @@ td.amount:focus-visible {
   color: var(--review-pending);
 }
 .grid .reviewCell [data-reviewed] svg {
-  color: var(--positive);
+  color: #218044;
+}
+@media (forced-colors: none) {
+  .grid .reviewCell [data-reviewed] circle {
+    fill: currentColor;
+  }
+  .grid .reviewCell [data-reviewed] path {
+    stroke: white;
+  }
 }
 
 .grid [data-editing='true'] {
