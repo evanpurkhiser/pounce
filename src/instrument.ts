@@ -1,4 +1,4 @@
-import {init} from '@sentry/react';
+import {httpClientIntegration, init} from '@sentry/react';
 
 const dsn = import.meta.env.VITE_SENTRY_DSN?.trim();
 
@@ -6,6 +6,7 @@ if (dsn) {
   init({
     dsn,
     environment: import.meta.env.MODE,
+    integrations: [httpClientIntegration()],
     dataCollection: {
       userInfo: false,
       cookies: false,

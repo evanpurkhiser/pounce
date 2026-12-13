@@ -1,4 +1,5 @@
 import {LunchMoneyClient} from '@lunch-money/lunch-money-js-v2';
+import {logger} from '@sentry/react';
 import * as oauth from 'oauth4webapi';
 import * as z from 'zod/mini';
 
@@ -205,10 +206,20 @@ export function createOAuthFetch(
   };
 }
 
-function sendWithToken(request: Request, accessToken: string) {
+async function sendWithToken(request: Request, accessToken: string) {
   const headers = new Headers(request.headers);
   headers.set('Authorization', `Bearer ${accessToken}`);
-  return fetch(new Request(request, {headers}));
+
+  const response = await fetch(new Request(request, {headers}));
+  if (response.status === 403) {
+    logger.warn('Lunch Money API request forbidden', {
+      'http.request.method': request.method,
+      'http.response.status_code': response.status,
+      'url.path': new URL(request.url).pathname.replaceAll(/\/\d+(?=\/|$)/g, '/:id'),
+    });
+  }
+
+  return response;
 }
 
 async function discover() {

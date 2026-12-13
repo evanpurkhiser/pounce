@@ -1,5 +1,3 @@
-import {LunchMoneyError} from '@lunch-money/lunch-money-js-v2';
-import {captureException} from '@sentry/react';
 import {QueryClient} from '@tanstack/react-query';
 
 import type {DataSource, Row} from './api';
@@ -33,21 +31,6 @@ export function createSession(source: DataSource) {
   async function persistFields(edit: Edit, kind: EditKind): Promise<EditResult<Edit>> {
     const receipt = await invalidateAfterWrite(() => writer.persist(edit, kind));
     const {written, issues} = receipt;
-    const failure = issues.find(issue => issue.kind === 'requestFailed');
-    if (failure) {
-      const {operation, error} = failure;
-      const status = error instanceof LunchMoneyError ? error.status : undefined;
-      captureException(new Error('Lunch Money transaction request failed'), {
-        tags: {edit_kind: kind, operation, http_status: status},
-        fingerprint: [
-          'lunch-money-transaction-request',
-          kind,
-          operation,
-          String(status ?? 'network'),
-        ],
-      });
-    }
-
     if (kind === 'save') {
       return {
         applied: written.length ? {...edit, changes: written} : undefined,
